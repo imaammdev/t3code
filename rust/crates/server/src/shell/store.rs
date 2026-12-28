@@ -1,0 +1,456 @@
+//! Reads the shell's rows from the original server's database.
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+
+use rusqlite::types::{Value as SqlValue, ValueRef};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params_from_iter};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::thread::Rows;
+use super::{CONTRACT, Cursor, Object, Trims, thread, trim};
+use crate::auth::now_millis;
+
+#[derive(Debug)]
+pub enum ReadError {
+    Database(rusqlite::Error),
+    /// A stored document this server cannot read, and why.
+    Document(String),
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Database(error) => write!(f, "the state database could not be read: {error}"),
+            Self::Document(reason) => write!(f, "a stored row could not be read: {reason}"),
+        }
+    }
+}
+
+impl From<rusqlite::Error> for ReadError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+#[derive(Deserialize)]
+struct Query {
+    sql: String,
+    params: Vec<Param>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Param {
+    /// Filled in by name when the query runs.
+    Bind(String),
+    /// A constant the original always binds here.
+    Value(Value),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Queries {
+    threads: Query,
+    forks: Query,
+    fork_runs: Query,
+    item_counts: Query,
+    provider_threads: Query,
+    pending_items: Query,
+    pending_items_with_running: Query,
+    index: Query,
+    projects: Query,
+}
+
+static QUERIES: LazyLock<Queries> =
+    LazyLock::new(|| serde_json::from_str(contract::SHELL_QUERIES_JSON).expect("contract data"));
+
+/// Narrows the original's thread query to some threads, as its own option does.
+static THREADS_BY_ID: LazyLock<String> = LazyLock::new(|| {
+    let order = "ORDER BY t.updated_at ASC, t.thread_id ASC";
+    let at = QUERIES.threads.sql.rfind(order).expect("the query's order");
+    let mut sql = QUERIES.threads.sql.clone();
+    sql.insert_str(
+        at,
+        "AND t.thread_id IN (SELECT value FROM json_each(?))\n            ",
+    );
+    sql
+});
+
+fn bound(value: &Value) -> SqlValue {
+    match value {
+        Value::Null => SqlValue::Null,
+        Value::String(text) => SqlValue::Text(text.clone()),
+        Value::Bool(flag) => SqlValue::Integer((*flag).into()),
+        Value::Number(number) => match number.as_i64() {
+            Some(whole) => SqlValue::Integer(whole),
+            None => SqlValue::Real(number.as_f64().unwrap_or(f64::NAN)),
+        },
+        other => SqlValue::Text(other.to_string()),
+    }
+}
+
+fn rows(
+    connection: &Connection,
+    sql: &str,
+    params: &[&Value],
+) -> Result<Vec<Object>, rusqlite::Error> {
+    let mut statement = connection.prepare_cached(sql)?;
+    let columns: Vec<String> = statement.column_names().map(str::to_owned).collect();
+    let mut found = statement.query(params_from_iter(params.iter().map(|value| bound(value))))?;
+    let mut rows = Vec::new();
+    while let Some(row) = found.next()? {
+        let mut object = Object::new();
+        for (index, column) in columns.iter().enumerate() {
+            let value = match row.get_ref(index)? {
+                ValueRef::Integer(number) => number.into(),
+                ValueRef::Real(number) => number.into(),
+                ValueRef::Text(text) => String::from_utf8_lossy(text).into(),
+                ValueRef::Null | ValueRef::Blob(_) => Value::Null,
+            };
+            object.insert(column.clone(), value);
+        }
+        rows.push(object);
+    }
+    Ok(rows)
+}
+
+fn run(
+    connection: &Connection,
+    query: &Query,
+    binds: &[(&str, &Value)],
+) -> Result<Vec<Object>, rusqlite::Error> {
+    let params: Vec<&Value> = query
+        .params
+        .iter()
+        .map(|param| match param {
+            Param::Value(value) => value,
+            Param::Bind(name) => {
+                binds
+                    .iter()
+                    .find(|(bound, _)| bound == name)
+                    .unwrap_or_else(|| panic!("nothing is bound to {name}"))
+                    .1
+            }
+        })
+        .collect();
+    rows(connection, &query.sql, &params)
+}
+
+/// Opens a database this server only reads. SQLite cannot open one in WAL mode
+/// read-only once its last user closed it, because reading needs a shared
+/// memory file created beside it. So it may create that, but not write rows.
+pub fn open_to_read(path: &Path) -> Result<Connection, rusqlite::Error> {
+    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    connection.pragma_update(None, "query_only", true)?;
+    Ok(connection)
+}
+
+pub struct ShellStore {
+    path: PathBuf,
+    /// Opened on first use and kept, so a server started before its database
+    /// exists still finds it. Never writes.
+    connection: Mutex<Option<Connection>>,
+}
+
+impl ShellStore {
+    pub fn new(state_dir: &Path) -> Self {
+        Self {
+            path: state_dir.join("statev2.sqlite"),
+            connection: Mutex::new(None),
+        }
+    }
+
+    /// Runs `read` in one transaction, so everything it reads agrees.
+    fn read<T>(
+        &self,
+        read: impl FnOnce(&Connection) -> Result<T, ReadError>,
+    ) -> Result<T, ReadError> {
+        let mut slot = self
+            .connection
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let connection = match &mut *slot {
+            Some(connection) => connection,
+            slot => {
+                let connection = open_to_read(&self.path)?;
+                connection.busy_timeout(std::time::Duration::from_secs(5))?;
+                slot.insert(connection)
+            }
+        };
+        let transaction = connection.transaction()?;
+        read(&transaction)
+    }
+
+    /// Which run of the event log a cursor taken now belongs to. The original
+    /// starts a run each time it opens the database; this server writes no
+    /// events, so it goes on in the newest one.
+    pub fn event_log_id(&self) -> Result<Option<String>, ReadError> {
+        self.read(|connection| Ok(newest_log(connection)?))
+    }
+
+    /// Whether a client at `cursor` has already seen everything there is.
+    pub fn is_current(&self, cursor: &Cursor) -> Result<bool, ReadError> {
+        self.read(|connection| {
+            Ok(
+                cursor.sequence == latest_sequence(connection)?
+                    && holds_cursor(connection, cursor)?,
+            )
+        })
+    }
+
+    /// Every active thread and project, less what `trims` leaves out.
+    pub fn snapshot(&self, trims: Trims) -> Result<Object, ReadError> {
+        let (selection, rows, projects, sequence, log) = self.read(|connection| {
+            let selection = if trims.idle_subagents || trims.older_settled {
+                let index = run(connection, &QUERIES.index, &[])?;
+                Some(trim::select(&index, trims))
+            } else {
+                None
+            };
+            let ids = selection.as_ref().map(|selection| json!(selection.ids));
+            Ok((
+                selection,
+                read_threads(connection, ids.as_ref())?,
+                run(connection, &QUERIES.projects, &[])?,
+                latest_sequence(connection)?,
+                newest_log(connection)?,
+            ))
+        })?;
+        let mut threads = thread::shells(rows)?;
+        let older_settled = selection
+            .map(|selection| selection.trim(&mut threads, trims, sequence, now_millis()))
+            .unwrap_or_default();
+        let projects = projects
+            .iter()
+            .map(project_shell)
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let mut snapshot = Object::new();
+        snapshot.insert("schemaVersion".into(), CONTRACT.schema_version.clone());
+        snapshot.insert("snapshotSequence".into(), sequence.into());
+        snapshot.insert(
+            "threads".into(),
+            threads.into_iter().map(Value::Object).collect(),
+        );
+        snapshot.insert("archivedThreads".into(), json!([]));
+        if let Some(log) = log {
+            snapshot.insert("eventLogId".into(), log.into());
+        }
+        snapshot.insert("projects".into(), projects.into());
+        if let Some(older_settled) = older_settled {
+            snapshot.insert("olderSettled".into(), older_settled);
+        }
+        Ok(snapshot)
+    }
+}
+
+fn text_list(rows: &[Object], column: &str) -> Value {
+    json!(
+        rows.iter()
+            .filter_map(|row| row[column].as_str())
+            .collect::<Vec<_>>()
+    )
+    .to_string()
+    .into()
+}
+
+fn read_threads(connection: &Connection, only: Option<&Value>) -> Result<Rows, ReadError> {
+    let threads = match only {
+        None => run(connection, &QUERIES.threads, &[])?,
+        Some(ids) => {
+            let ids = Value::from(ids.to_string());
+            let constants = QUERIES.threads.params.iter().map(|param| match param {
+                Param::Value(value) => value,
+                Param::Bind(name) => panic!("nothing is bound to {name}"),
+            });
+            let params: Vec<&Value> = constants.chain([&ids]).collect();
+            rows(connection, &THREADS_BY_ID, &params)?
+        }
+    };
+    if threads.is_empty() {
+        return Ok(Rows::default());
+    }
+    let ids = text_list(&threads, "thread_id");
+    let where_threads: (&str, &Value) = ("threadIds", &ids);
+
+    let inheriting: Vec<Object> = threads
+        .iter()
+        .filter(|row| row["inherits_history"] == 1)
+        .cloned()
+        .collect();
+    let forks = if inheriting.is_empty() {
+        Vec::new()
+    } else {
+        let forks = text_list(&inheriting, "thread_id");
+        run(connection, &QUERIES.forks, &[("forkIds", &forks)])?
+    };
+    // Siblings share one range read, through the last run any of them inherits.
+    let mut limits = Object::new();
+    for fork in &forks {
+        if let (Some(source), Some(ordinal)) = (
+            fork["source_thread_id"].as_str(),
+            fork["source_ordinal"].as_i64(),
+        ) {
+            let known = limits.get(source).and_then(Value::as_i64).unwrap_or(0);
+            limits.insert(source.to_owned(), known.max(ordinal).into());
+        }
+    }
+    let fork_runs = if forks.is_empty() {
+        Vec::new()
+    } else {
+        let limits = Value::from(Value::Object(limits).to_string());
+        run(connection, &QUERIES.fork_runs, &[("sourceLimits", &limits)])?
+    };
+
+    let running: Vec<Object> = threads
+        .iter()
+        .filter(|row| row["active_run_status"] == "running")
+        .cloned()
+        .collect();
+    let pending_items = if running.is_empty() {
+        run(connection, &QUERIES.pending_items, &[where_threads])?
+    } else {
+        let runs = text_list(&running, "active_run_id");
+        run(
+            connection,
+            &QUERIES.pending_items_with_running,
+            &[where_threads, ("activeRunIds", &runs)],
+        )?
+    };
+    Ok(Rows {
+        item_counts: run(connection, &QUERIES.item_counts, &[where_threads])?,
+        provider_threads: run(connection, &QUERIES.provider_threads, &[where_threads])?,
+        threads,
+        forks,
+        fork_runs,
+        pending_items,
+    })
+}
+
+/// The newest event a shell can show.
+fn latest_sequence(connection: &Connection) -> Result<i64, rusqlite::Error> {
+    connection.query_row(
+        "SELECT COALESCE(MAX(sequence), 0) FROM orchestration_events
+           INDEXED BY idx_orchestration_events_application_high_water
+         WHERE aggregate_kind = 'project'
+           OR (application_event_version = 2 AND aggregate_kind = 'thread')",
+        [],
+        |row| row.get(0),
+    )
+}
+
+const LOG_PREFIX: &str = "event-log-run:";
+
+fn newest_log(connection: &Connection) -> Result<Option<String>, rusqlite::Error> {
+    connection
+        .query_row(
+            "SELECT substr(projection_name, length(?1) + 1)
+             FROM orchestration_v2_projection_metadata
+             WHERE substr(projection_name, 1, length(?1)) = ?1
+             ORDER BY rowid DESC LIMIT 1",
+            [LOG_PREFIX],
+            |row| row.get(0),
+        )
+        .optional()
+}
+
+/// Whether the log holds what the cursor's reader saw. A database restored
+/// from a backup does not hold a cursor taken after it. The run a cursor names
+/// ends where the next run began.
+fn holds_cursor(connection: &Connection, cursor: &Cursor) -> Result<bool, rusqlite::Error> {
+    let Some(id) = &cursor.event_log_id else {
+        return Ok(true);
+    };
+    let run: Option<Option<i64>> = connection
+        .query_row(
+            "SELECT (
+               SELECT next.last_sequence FROM orchestration_v2_projection_metadata next
+               WHERE next.rowid > run.rowid
+                 AND substr(next.projection_name, 1, length(?1)) = ?1
+               ORDER BY next.rowid LIMIT 1
+             )
+             FROM orchestration_v2_projection_metadata run WHERE run.projection_name = ?1 || ?2",
+            [LOG_PREFIX, id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(match run {
+        None => false,
+        Some(None) => true,
+        Some(Some(end)) => cursor.sequence <= end,
+    })
+}
+
+fn project_shell(row: &Object) -> Result<Value, ReadError> {
+    let parsed = |column: &str| match &row[column] {
+        Value::String(text) => serde_json::from_str::<Value>(text).map_err(|error| {
+            ReadError::Document(format!("{column} of project {}: {error}", row["projectId"]))
+        }),
+        _ => Ok(Value::Null),
+    };
+    let mut shell = Object::new();
+    for field in CONTRACT.project_fields.keys() {
+        let value = match field.as_str() {
+            "id" => row["projectId"].clone(),
+            // Reading a repository's identity from git is not ported.
+            "repositoryIdentity" => Value::Null,
+            "hasCustomTitle" | "autoPull" => (row[field] == 1).into(),
+            "defaultModelSelection" => thread::model_selection(&parsed(field)?),
+            "projectIcon" => project_icon(parsed(field)?),
+            "scripts" | "trackedFolders" => parsed(field)?,
+            _ => row[field].clone(),
+        };
+        shell.insert(field.clone(), value);
+    }
+    Ok(shell.into())
+}
+
+/// Monograms were once stored as a named icon with a text beside it.
+fn project_icon(icon: Value) -> Value {
+    if icon["kind"] != "lucide" {
+        return icon;
+    }
+    match icon.get("monogramText").or_else(|| icon.get("monogram")) {
+        Some(text) => json!({ "kind": "monogram", "text": text, "color": icon["color"] }),
+        None => icon,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_exported_query_names_what_it_binds() {
+        let query = |query: &Query| (query.sql.matches('?').count(), query.params.len());
+        for one in [
+            &QUERIES.threads,
+            &QUERIES.forks,
+            &QUERIES.fork_runs,
+            &QUERIES.item_counts,
+            &QUERIES.provider_threads,
+            &QUERIES.pending_items,
+            &QUERIES.pending_items_with_running,
+            &QUERIES.index,
+            &QUERIES.projects,
+        ] {
+            let (marks, params) = query(one);
+            assert_eq!(marks, params, "{}", one.sql);
+        }
+        assert!(THREADS_BY_ID.contains("t.archived_at IS NULL"));
+    }
+
+    #[test]
+    fn an_old_monogram_icon_reads_as_a_monogram() {
+        let old = json!({ "kind": "lucide", "name": "box", "color": "red", "monogram": "T3" });
+        assert_eq!(
+            project_icon(old),
+            json!({ "kind": "monogram", "text": "T3", "color": "red" })
+        );
+        let named = json!({ "kind": "lucide", "name": "box", "color": "red" });
+        assert_eq!(project_icon(named.clone()), named);
+    }
+}

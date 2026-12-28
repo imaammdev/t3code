@@ -145,6 +145,8 @@ impl Environment {
             }),
         );
         config.insert("settings".into(), settings.for_client(client));
+        // `orchestration.subscribeShell` says when a client is up to date.
+        config.insert("shellResumeCompletionMarker".into(), Value::from(true));
         config.insert("serverTime".into(), Value::from(to_iso(now_millis())));
         Value::Object(config)
     }
@@ -173,12 +175,7 @@ fn platform_arch() -> &'static str {
 
 /// The migration the state database is at, when it can be read.
 fn database_migration(state_dir: &Path) -> Option<i64> {
-    use rusqlite::{Connection, OpenFlags};
-    let database = Connection::open_with_flags(
-        state_dir.join("statev2.sqlite"),
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .ok()?;
+    let database = crate::shell::open_to_read(&state_dir.join("statev2.sqlite")).ok()?;
     database
         .query_row(
             "SELECT max(migration_id) FROM effect_sql_migrations",

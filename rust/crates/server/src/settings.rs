@@ -169,6 +169,62 @@ impl Settings {
     }
 }
 
+/// Settings sent field by field in the sparse form.
+static NESTED_KEYS: LazyLock<Vec<String>> = LazyLock::new(|| {
+    let data = parse_object(contract::STARTUP_JSON);
+    serde_json::from_value(data["nestedSettings"].clone()).expect("a list of keys")
+});
+
+/// Older per-project settings a client works out from `projectSettingsOverrides`.
+const LEGACY_PROJECT_OVERRIDES: [(&str, &str); 3] = [
+    (
+        "projectAgentBrowserAccessOverrides",
+        "enableAgentBrowserAccess",
+    ),
+    ("projectAutoPullOverrides", "defaultAutoPull"),
+    ("projectScriptOverrides", "defaultProjectScripts"),
+];
+
+/// Only what differs from the defaults, for a client that has the same ones.
+pub fn sparse(settings: &Value) -> Value {
+    let mut kept = Map::new();
+    for (key, value) in settings.as_object().into_iter().flatten() {
+        let legacy = LEGACY_PROJECT_OVERRIDES
+            .iter()
+            .find(|(name, _)| name == key);
+        if let Some((_, field)) = legacy {
+            let by_project = settings["projectSettingsOverrides"].as_object();
+            let derived: Map<String, Value> = by_project
+                .into_iter()
+                .flatten()
+                .filter_map(|(id, entry)| Some((id.clone(), entry.get(field)?.clone())))
+                .collect();
+            if *value != Value::Object(derived) {
+                kept.insert(key.clone(), value.clone());
+            }
+            continue;
+        }
+        let default = DEFAULTS.get(key);
+        match (value, default) {
+            (Value::Object(fields), Some(Value::Object(defaults))) if NESTED_KEYS.contains(key) => {
+                let differing: Map<String, Value> = fields
+                    .iter()
+                    .filter(|(name, value)| defaults.get(*name) != Some(value))
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .collect();
+                if !differing.is_empty() {
+                    kept.insert(key.clone(), differing.into());
+                }
+            }
+            _ if Some(value) != default => {
+                kept.insert(key.clone(), value.clone());
+            }
+            _ => {}
+        }
+    }
+    kept.into()
+}
+
 fn is_atomic(key: &str) -> bool {
     ATOMIC_KEYS.contains(&key) || DEFAULTS.get(key).is_some_and(Value::is_null)
 }
@@ -719,6 +775,36 @@ mod tests {
                 "x,settingsSecretReferences,httpUsageLimitSources"
             )),
             NEW_CLIENT
+        );
+    }
+
+    #[test]
+    fn the_sparse_form_holds_only_what_a_client_cannot_work_out() {
+        let client = SettingsClient::default();
+        assert_eq!(
+            sparse(&Settings::defaults().for_client(client)),
+            serde_json::json!({})
+        );
+        let settings = Settings::from_file_text(
+            r#"{
+                "environmentName": "Lab",
+                "observability": { "otlpTracesUrl": "http://h/" },
+                "projectSettingsOverrides": { "p": { "defaultAutoPull": true } },
+                "projectAutoPullOverrides": { "p": true }
+            }"#,
+        )
+        .unwrap()
+        .for_client(client);
+        let sent = sparse(&settings);
+        assert_eq!(sent["environmentName"], "Lab");
+        assert_eq!(sent["observability"].as_object().unwrap().len(), 1);
+        assert!(sent.get("projectSettingsOverrides").is_some());
+        assert!(sent.get("projectAutoPullOverrides").is_none());
+        let mut differing = settings;
+        differing["projectAutoPullOverrides"] = serde_json::json!({ "p": false });
+        assert_eq!(
+            sparse(&differing)["projectAutoPullOverrides"]["p"],
+            Value::Bool(false)
         );
     }
 }

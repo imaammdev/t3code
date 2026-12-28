@@ -11,6 +11,7 @@ use server::app::{AppState, app};
 use server::auth::http::{Auth, AuthConfig, ServerMode};
 use server::auth::sessions::{IssueInput, STANDARD_CLIENT_SCOPES, SessionMethod};
 use server::environment::Environment;
+use server::shell::ShellStore;
 
 fn flag(name: &str) -> Option<String> {
     let mut args = std::env::args().skip(1);
@@ -76,9 +77,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.environment_id.clone(),
         auth.descriptor.clone(),
     ));
+    let shell = Arc::new(ShellStore::new(&config.state_dir));
     let state = AppState {
         auth,
-        rpc: Arc::new(server::rpc::router(environment.clone())),
+        rpc: Arc::new(server::rpc::router(environment.clone(), shell.clone())),
+        shell,
         environment,
     };
 

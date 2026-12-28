@@ -1,7 +1,9 @@
 pub mod app;
 pub mod auth;
+pub mod config_stream;
 pub mod environment;
 pub mod keybindings;
 pub mod rpc;
 pub mod settings;
+pub mod shell;
 pub mod ws;

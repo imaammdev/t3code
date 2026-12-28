@@ -25,3 +25,25 @@ for (const tag of ["server.getConfig", "server.getSettings", "server.probe"]) {
 const descriptor = probes.find((p) => p.name === "descriptor").body;
 const d = Schema.decodeUnknownSync(env.ExecutionEnvironmentDescriptor)(descriptor);
 console.log("descriptor decodes; capabilities:", JSON.stringify(d.capabilities));
+
+const { OrchestrationV2ShellHttpSnapshot, OrchestrationV2ShellResumable } = await import(
+  NodeURL.pathToFileURL(NodePath.join(repo, "packages/contracts/src/orchestrationV2.ts")).href
+);
+const shapeOf = (item) => {
+  const snapshot = item.snapshot ?? item;
+  const threads = snapshot.threads ? `(${snapshot.threads.length} threads)` : "";
+  return `${item.type ?? item.kind ?? "body"}${threads}`;
+};
+for (const probe of probes) {
+  if (Array.isArray(probe.items)) {
+    const schema = WsRpcGroup.requests.get(probe.tag).successSchema.success;
+    const decode = Schema.decodeUnknownSync(Schema.toCodecJson(schema));
+    console.log(probe.name, "decodes:", probe.items.map(decode).map(shapeOf).join(", "));
+  } else if (probe.name.startsWith("shell over http") && probe.status === 200) {
+    const schema = probe.body.resumable
+      ? OrchestrationV2ShellResumable
+      : OrchestrationV2ShellHttpSnapshot;
+    const decode = Schema.decodeUnknownSync(Schema.toCodecJson(schema));
+    console.log(probe.name, "decodes:", shapeOf(decode(probe.body)));
+  }
+}

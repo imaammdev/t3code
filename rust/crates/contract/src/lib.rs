@@ -17,6 +17,14 @@ pub const SETTINGS_SCHEMA_JSON: &str = include_str!("../schema/settings.schema.j
 
 /// The commands a keybinding may name, and the rules a server starts with.
 pub const KEYBINDINGS_JSON: &str = include_str!("../schema/keybindings.json");
+/// Digests, shell field order and shortening rules, and T3 tool names, for the
+/// streams a client opens first.
+pub const STARTUP_JSON: &str = include_str!("../schema/startup.json");
+/// The SQL the original reads thread and project shells with, and what each
+/// `?` stands for.
+pub const SHELL_QUERIES_JSON: &str = include_str!("../schema/shell-queries.json");
+/// The tables and indexes that SQL names, for tests to run it against.
+pub const STATE_TABLES_SQL: &str = include_str!("../schema/state-tables.sql");
 /// The upstream release whose wire contract this crate was exported from.
 pub const UPSTREAM_JSON: &str = include_str!("../schema/upstream.json");
 

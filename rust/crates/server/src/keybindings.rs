@@ -1,6 +1,8 @@
 //! Keybindings, read side: the rules in `keybindings.json` compiled to the
 //! shape clients use, merged with the defaults from the contract.
 
+use std::collections::HashMap;
+use std::hash::Hash;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -119,6 +121,71 @@ fn last(mut rules: Vec<Value>, count: usize) -> Vec<Value> {
     rules
 }
 
+/// What tells two rules' shortcuts apart when a key press could match either:
+/// the modifiers alone, since one press can match several key names. With
+/// `composer`, Enter alone writes a line, so a plain Mod+Enter gains Shift.
+fn modifiers(rule: &Value, mac: bool, composer: bool) -> [bool; 4] {
+    let shortcut = &rule["shortcut"];
+    let on = |key: &str| shortcut[key] == true;
+    let sends = matches!(
+        rule["command"].as_str(),
+        Some("composer.sendAlternate" | "composer.sendBackground" | "composer.sendAndNextThread")
+    );
+    let plain_mod_enter = shortcut["key"] == "enter"
+        && on("modKey")
+        && !["metaKey", "ctrlKey", "altKey", "shiftKey"]
+            .into_iter()
+            .any(on);
+    [
+        on("metaKey") || (mac && on("modKey")),
+        on("ctrlKey") || (!mac && on("modKey")),
+        on("shiftKey") || (composer && sends && plain_mod_enter),
+        on("altKey"),
+    ]
+}
+
+/// Whether both lists hold the same rules in the same order within each group.
+fn same_groups<K: Eq + Hash>(left: &[Value], right: &[Value], key: impl Fn(&Value) -> K) -> bool {
+    let grouped = |rules| {
+        let mut groups: HashMap<K, Vec<&Value>> = HashMap::new();
+        for rule in rules {
+            groups.entry(key(rule)).or_default().push(rule);
+        }
+        groups
+    };
+    grouped(left) == grouped(right)
+}
+
+/// The rules a client that knows the defaults cannot work out itself, or
+/// `None` when leaving the rest out would change which rule wins.
+pub fn overrides_only(rules: &[Value]) -> Option<Vec<Value>> {
+    let command = |rule: &Value| rule["command"].as_str().map(str::to_owned);
+    let of = |rules: &[Value], command: &Value| -> Vec<Value> {
+        let same = rules.iter().filter(|rule| rule["command"] == *command);
+        same.cloned().collect()
+    };
+    if rules == CONTRACT.defaults {
+        return Some(Vec::new());
+    }
+    let overrides: Vec<Value> = rules
+        .iter()
+        .filter(|rule| of(rules, &rule["command"]) != of(&CONTRACT.defaults, &rule["command"]))
+        .cloned()
+        .collect();
+    if overrides.len() >= rules.len() {
+        return None;
+    }
+    let merged = from_rules(overrides.clone(), vec![]).rules;
+    let same = merged.len() == rules.len()
+        && same_groups(&merged, rules, command)
+        && [(true, false), (true, true), (false, false), (false, true)]
+            .into_iter()
+            .all(|(mac, composer)| {
+                same_groups(&merged, rules, |rule| modifiers(rule, mac, composer))
+            });
+    same.then_some(overrides)
+}
+
 fn compile_entry(entry: &Value) -> Result<Value, String> {
     let Value::Object(entry) = entry else {
         return Err("Expected an object with a key and a command.".into());
@@ -156,7 +223,7 @@ fn compile_entry(entry: &Value) -> Result<Value, String> {
 }
 
 /// What JavaScript's `trim` removes.
-fn trim(text: &str) -> &str {
+pub(crate) fn trim(text: &str) -> &str {
     text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
 }
 
@@ -423,5 +490,23 @@ mod tests {
         let loaded = from_file_text("{}");
         assert_eq!(loaded.rules, CONTRACT.defaults);
         assert_eq!(loaded.issues[0]["kind"], "keybindings.malformed-config");
+    }
+
+    #[test]
+    fn only_overrides_are_sent_when_the_rest_can_be_worked_out() {
+        assert_eq!(overrides_only(&CONTRACT.defaults), Some(vec![]));
+        let bound = from_file_text(r#"[{ "key": "mod+9", "command": "sidebar.toggle" }]"#).rules;
+        let overrides = overrides_only(&bound).unwrap();
+        assert_eq!(overrides.len(), 1);
+        assert_eq!(overrides[0]["command"], "sidebar.toggle");
+
+        // A list the defaults do not lead to again is sent whole.
+        let mut missing = CONTRACT.defaults.clone();
+        missing.remove(0);
+        assert_eq!(overrides_only(&missing), None);
+        let mut reordered = bound;
+        reordered.reverse();
+        assert_eq!(overrides_only(&reordered), None);
+        assert_eq!(overrides_only(&[]), None);
     }
 }

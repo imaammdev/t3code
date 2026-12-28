@@ -197,7 +197,7 @@ impl From<VerifyError> for AuthFailure {
     }
 }
 
-fn trace_id() -> String {
+pub(crate) fn trace_id() -> String {
     hex::encode(uuid::Uuid::new_v4().as_bytes())
 }
 

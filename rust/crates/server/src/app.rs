@@ -10,15 +10,17 @@ use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE, VARY};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use serde_json::json;
 use wire_rpc::{Options, Router};
 
-use crate::auth::http::Auth;
+use crate::auth::http::{Auth, trace_id};
 use crate::environment::Environment;
 use crate::rpc::Caller;
 use crate::settings::{CLIENT_CAPABILITIES_QUERY_PARAM, SettingsClient};
+use crate::shell::{self, Cursor, ShellStore, Trims, WireOptions};
 use crate::ws::{
-    ACK_WINDOW_QUERY_PARAM, ORCHESTRATION_PROTOCOL_QUERY_PARAM, check_protocol_version,
-    parse_ack_window, serve_socket,
+    ACK_WINDOW_QUERY_PARAM, ORCHESTRATION_PROTOCOL_QUERY_PARAM, ORCHESTRATION_PROTOCOL_VERSION,
+    check_protocol_version, parse_ack_window, serve_socket,
 };
 
 #[derive(Clone)]
@@ -27,6 +29,7 @@ pub struct AppState {
     /// The RPC methods a signed-in socket may call.
     pub rpc: Arc<Router<Caller>>,
     pub environment: Arc<Environment>,
+    pub shell: Arc<ShellStore>,
 }
 
 /// The public descriptor. Any origin may read it: a client uses it to learn
@@ -81,6 +84,83 @@ async fn rpc_socket(
     upgrade.on_upgrade(move |socket| serve_socket(socket, state.rpc, caller, options))
 }
 
+/// Reading threads needs the same permission here as over the socket.
+const SHELL_SCOPE: &str = "orchestration:read";
+const ORCHESTRATION_PROTOCOL_HEADER: &str = "x-t3-orchestration-protocol";
+
+/// The shell over HTTP, which a client loads before it opens the stream.
+/// Checks run in the reference's order: credentials, then the protocol
+/// version, then the permission.
+async fn shell_snapshot(
+    State(state): State<AppState>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
+    let session = match state.auth.authenticate_request(&headers) {
+        Ok(session) => session,
+        Err(failure) => return failure.into_response(),
+    };
+    let version = headers
+        .get(ORCHESTRATION_PROTOCOL_HEADER)
+        .and_then(|value| value.to_str().ok());
+    if version != Some(ORCHESTRATION_PROTOCOL_VERSION.to_string().as_str()) {
+        return (StatusCode::BAD_REQUEST, [(VARY, "Origin")]).into_response();
+    }
+    if !session.scopes.iter().any(|scope| scope == SHELL_SCOPE) {
+        let body = json!({
+            "_tag": "EnvironmentScopeRequiredError",
+            "code": "insufficient_scope",
+            "requiredScope": SHELL_SCOPE,
+            "requiredPermission": SHELL_SCOPE,
+            "traceId": trace_id(),
+        });
+        return (StatusCode::FORBIDDEN, axum::Json(body)).into_response();
+    }
+    let flag = |key: &str| query.get(key).is_some_and(|value| value == "1");
+    let cursor = query
+        .get("resumeFrom")
+        .and_then(|text| text.parse::<i64>().ok())
+        .filter(|sequence| *sequence >= 0)
+        .map(|sequence| Cursor {
+            sequence,
+            event_log_id: query.get("eventLogId").cloned(),
+        });
+    let trims = Trims {
+        idle_subagents: flag("omitIdleSubagents"),
+        older_settled: flag("omitOlderSettled"),
+    };
+    let options = WireOptions {
+        compact: flag("compactShell"),
+        intern: flag("compactIds"),
+    };
+    let store = state.shell;
+    let read = tokio::task::spawn_blocking(move || {
+        shell::http_snapshot(&store, cursor.as_ref(), trims, options)
+            .map_err(|error| error.to_string())
+    });
+    match read.await.unwrap_or_else(|panic| Err(panic.to_string())) {
+        Ok(body) => (
+            [
+                (ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+                (VARY, "Accept-Encoding, Origin"),
+            ],
+            axum::Json(body),
+        )
+            .into_response(),
+        Err(reason) => {
+            let trace_id = trace_id();
+            eprintln!("shell snapshot failed traceId={trace_id}: {reason}");
+            let body = json!({
+                "_tag": "EnvironmentInternalError",
+                "code": "internal_error",
+                "reason": "orchestration_snapshot_failed",
+                "traceId": trace_id,
+            });
+            (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(body)).into_response()
+        }
+    }
+}
+
 async fn not_found() -> Response {
     (
         StatusCode::NOT_FOUND,
@@ -94,6 +174,7 @@ pub fn app(state: AppState) -> HttpRouter {
     HttpRouter::new()
         .merge(crate::auth::http::routes().with_state(state.auth.clone()))
         .route("/.well-known/t3/environment", get(environment_descriptor))
+        .route("/api/orchestration/shell", get(shell_snapshot))
         .route("/ws", get(rpc_socket))
         .fallback(not_found)
         .with_state(state)

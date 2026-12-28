@@ -10,15 +10,18 @@ mod methods;
 use std::future::Future;
 use std::sync::Arc;
 
+use futures::{Stream, StreamExt};
 use serde_json::{Value, json};
-use wire_rpc::{Call, Failure, Router, UnaryResult};
+use wire_rpc::{Call, Failure, Router, StreamItem, UnaryResult};
 
 pub use methods::{LEGACY_SCOPE_PARENTS, METHODS};
 
 use crate::auth::http::Session;
 use crate::auth::{now_millis, to_iso};
+use crate::config_stream;
 use crate::environment::Environment;
 use crate::settings::{Settings, SettingsClient};
+use crate::shell::{self, ShellStore};
 
 /// Who is calling: the signed-in session, and what its client can decode.
 #[derive(Clone)]
@@ -113,6 +116,26 @@ impl Methods {
         self
     }
 
+    /// Registers a method that answers with a stream. A caller without the
+    /// permission gets the denial as the stream's end.
+    pub fn stream<F, S>(mut self, tag: &'static str, open: F) -> Self
+    where
+        F: Fn(Caller, Call) -> S + Send + Sync + 'static,
+        S: Stream<Item = StreamItem> + Send + 'static,
+    {
+        let method = method(tag).unwrap_or_else(|| panic!("{tag} is not in the contract"));
+        assert!(method.stream, "{tag} answers once in the contract");
+        self.registered.push(tag);
+        self.router = self.router.stream(tag, move |caller: Caller, call| {
+            trace(tag, &call);
+            match authorize(&caller.session, method) {
+                Ok(()) => open(caller, call).left_stream(),
+                Err(denied) => futures::stream::iter([Err(denied)]).right_stream(),
+            }
+        });
+        self
+    }
+
     /// Finishes the router. Contract methods with no handler yet still check
     /// the caller's permission, then say plainly that they are not ported.
     pub fn build(mut self) -> Router<Caller> {
@@ -151,12 +174,13 @@ impl Default for Methods {
 }
 
 /// Every method ported so far.
-pub fn router(environment: Arc<Environment>) -> Router<Caller> {
-    ported(environment).build()
+pub fn router(environment: Arc<Environment>, shell: Arc<ShellStore>) -> Router<Caller> {
+    ported(environment, shell).build()
 }
 
-fn ported(environment: Arc<Environment>) -> Methods {
+fn ported(environment: Arc<Environment>, shell: Arc<ShellStore>) -> Methods {
     let for_settings = environment.clone();
+    let for_stream = environment.clone();
     Methods::new()
         .unary("server.probe", |_caller, _call| async {
             Ok(json!({ "serverTime": to_iso(now_millis()) }))
@@ -176,6 +200,12 @@ fn ported(environment: Arc<Environment>) -> Methods {
                 }
                 Ok(settings.for_client(caller.settings_client))
             }
+        })
+        .stream("subscribeServerConfig", move |caller, call| {
+            config_stream::subscribe(for_stream.clone(), caller.settings_client, call.payload)
+        })
+        .stream("orchestration.subscribeShell", move |_caller, call| {
+            shell::subscribe(shell.clone(), call.payload)
         })
 }
 
@@ -245,8 +275,18 @@ mod tests {
             crate::auth::http::descriptor(&config),
         );
         assert_eq!(
-            ported(Arc::new(environment)).registered,
-            ["server.probe", "server.getConfig", "server.getSettings"]
+            ported(
+                Arc::new(environment),
+                Arc::new(ShellStore::new(std::path::Path::new("/nowhere")))
+            )
+            .registered,
+            [
+                "server.probe",
+                "server.getConfig",
+                "server.getSettings",
+                "subscribeServerConfig",
+                "orchestration.subscribeShell",
+            ]
         );
     }
 

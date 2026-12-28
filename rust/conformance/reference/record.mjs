@@ -12,7 +12,10 @@ if (!baseUrl || !outFile || !token) {
   process.exit(2);
 }
 
+// How long a stream sends nothing before its first items count as complete.
+const QUIET_MS = 2500;
 const PROTOCOL = "orchestrationProtocol=2";
+const PROTOCOL_HEADER = { "x-t3-orchestration-protocol": "2" };
 const SECRET_KEYS = /token|ticket|secret|proof|credential/i;
 const KEPT_HEADERS = [
   "content-type",
@@ -43,8 +46,13 @@ function redact(value, key = "") {
 // The same claims with the last signature character changed.
 const forged = (value) => `${value.slice(0, -1)}${value.endsWith("A") ? "B" : "A"}`;
 
-async function http(name, method, path, { auth = false, bearer, scheme = "Bearer", body } = {}) {
-  const headers = {};
+async function http(
+  name,
+  method,
+  path,
+  { auth = false, bearer, scheme = "Bearer", body, headers: extra = {} } = {},
+) {
+  const headers = { ...extra };
   if (auth || bearer !== undefined) headers.authorization = `${scheme} ${bearer ?? token}`;
   if (body !== undefined) headers["content-type"] = "application/json";
   const response = await fetch(`${baseUrl}${path}`, {
@@ -85,12 +93,15 @@ function socket(name, query, steps, { timeoutMs = 8000 } = {}) {
     const transcript = [];
     let step = 0;
     let done = false;
+    let quiet = false;
+    let quietTimer;
     const ws = new WebSocket(url);
 
     const finish = (outcome) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      clearTimeout(quietTimer);
       try {
         ws.close();
       } catch {}
@@ -105,7 +116,7 @@ function socket(name, query, steps, { timeoutMs = 8000 } = {}) {
 
     const advance = () => {
       while (!done) {
-        if (step > 0 && !steps[step - 1].until(received)) return;
+        if (step > 0 && !steps[step - 1].until(received, quiet)) return;
         if (step === steps.length) return finish("completed");
         const next = steps[step++];
         if (next.send !== undefined) {
@@ -125,6 +136,16 @@ function socket(name, query, steps, { timeoutMs = 8000 } = {}) {
       }
       received.push(frame);
       transcript.push({ from: "server", frame: redact(frame) });
+      // A stream sends its next chunk only once the last one is acknowledged.
+      for (const message of flat([frame])) {
+        if (message._tag === "Chunk")
+          ws.send(JSON.stringify({ _tag: "Ack", requestId: message.requestId }));
+      }
+      clearTimeout(quietTimer);
+      quietTimer = setTimeout(() => {
+        quiet = true;
+        advance();
+      }, QUIET_MS);
       advance();
     });
     ws.addEventListener("close", (event) => {
@@ -148,6 +169,30 @@ async function ticket(route = "", bearer = token) {
   );
   if (!value) throw new Error(`no ticket in response: ${JSON.stringify(result.body)}`);
   return value;
+}
+
+// Subscribes, keeps the items sent until the stream goes quiet, then hangs up.
+async function stream(name, tag, payload, bearer = token) {
+  const result = await socket(
+    name,
+    `${PROTOCOL}&wsTicket=${encodeURIComponent(await ticket("", bearer))}`,
+    [
+      {
+        send: request("1", tag, payload),
+        until: (frames, quiet) => quiet || sawExit("1")(frames),
+      },
+    ],
+    { timeoutMs: 30_000 },
+  );
+  const frames = flat(result.transcript.filter((t) => t.from === "server").map((t) => t.frame));
+  const { transcript: _transcript, ...kept } = result;
+  return {
+    ...kept,
+    tag,
+    payload,
+    items: frames.filter((frame) => frame?._tag === "Chunk").flatMap((frame) => frame.values),
+    exit: frames.find((frame) => frame?._tag === "Exit")?.exit ?? null,
+  };
 }
 
 const probes = [];
@@ -240,6 +285,20 @@ if (narrow) {
     ),
   );
   push(
+    await stream(
+      "stream: shell without the permission",
+      "orchestration.subscribeShell",
+      { requestCompletionMarker: true },
+      narrow,
+    ),
+  );
+  push(
+    await http("shell over http without the permission", "GET", "/api/orchestration/shell", {
+      bearer: narrow,
+      headers: PROTOCOL_HEADER,
+    }),
+  );
+  push(
     await socket(
       "server.getTraceDiagnostics without the permission",
       `${PROTOCOL}&wsTicket=${encodeURIComponent(await ticket("", narrow))}`,
@@ -284,10 +343,107 @@ push(
   );
 }
 
+// The two streams a client opens first, with the payloads the web client sends.
+const WEB_CONFIG = {
+  keybindingsOverridesOnly: true,
+  keybindingsDefaultsDigest: "2a68d8bffe295eac",
+  sparseSettings: true,
+  settingsDefaultsDigest: "59f5bf0070abf919",
+  environmentThemes: true,
+  usageLimitSources: true,
+  hostPressure: true,
+  usageLimitsCommand: true,
+  workspaceSnapshotsOnDemand: true,
+  providerCatalogsOnDemand: true,
+  providerCatalogDigests: true,
+  providerStatusDeltas: true,
+  modelCapabilityProfiles: true,
+  discoveryDeltas: true,
+  checkStampDeltas: true,
+};
+const CONFIG = "subscribeServerConfig";
+push(await stream("stream: config as the web client asks", CONFIG, WEB_CONFIG));
+push(await stream("stream: config with no options", CONFIG, {}));
+push(await stream("stream: config without keybindings", CONFIG, { omitKeybindings: true }));
+push(
+  await stream("stream: config with outdated digests", CONFIG, {
+    ...WEB_CONFIG,
+    keybindingsDefaultsDigest: "0",
+    settingsDefaultsDigest: "0",
+  }),
+);
+
+const SHELL = "orchestration.subscribeShell";
+const WEB_SHELL = {
+  compactShell: true,
+  compactIds: true,
+  acceptShellDeltas: true,
+  requestCompletionMarker: true,
+};
+const TRIMS = { omitIdleSubagents: true, omitOlderSettled: true };
+const fullShell = await stream("stream: shell with no options", SHELL, {
+  requestCompletionMarker: true,
+});
+push(fullShell);
+push(await stream("stream: shell as the web client asks", SHELL, WEB_SHELL));
+push(
+  await stream("stream: shell as the web client asks, trimmed", SHELL, { ...TRIMS, ...WEB_SHELL }),
+);
+push(await stream("stream: shell with ids only", SHELL, { compactIds: true }));
+const held = fullShell.items.find((item) => item.kind === "snapshot")?.snapshot;
+if (held) {
+  const cursor = {
+    ...WEB_SHELL,
+    afterSequence: held.snapshotSequence,
+    ...(held.eventLogId === undefined ? {} : { eventLogId: held.eventLogId }),
+  };
+  push(await stream("stream: shell resumed at the head", SHELL, cursor));
+  push(
+    await stream("stream: shell resumed past the head", SHELL, {
+      ...cursor,
+      afterSequence: held.snapshotSequence + 5,
+    }),
+  );
+  push(
+    await stream("stream: shell resumed from an unknown log", SHELL, {
+      ...cursor,
+      eventLogId: "0000000000000000",
+      httpSnapshotFallback: true,
+    }),
+  );
+}
+const shellHttp = async (name, query, options = {}) =>
+  push(
+    await http(`shell over http${name}`, "GET", `/api/orchestration/shell${query}`, {
+      auth: true,
+      headers: PROTOCOL_HEADER,
+      ...options,
+    }),
+  );
+await shellHttp("", "");
+await shellHttp(" as the web client asks", "?compactShell=1&compactIds=1");
+await shellHttp(
+  " as the web client asks, trimmed",
+  "?omitIdleSubagents=1&omitOlderSettled=1&compactShell=1&compactIds=1",
+);
+await shellHttp(" without credentials", "", { auth: false });
+await shellHttp(" without the protocol header", "", { headers: {} });
+await shellHttp(" without credentials or the protocol header", "", { auth: false, headers: {} });
+if (held) {
+  const log = held.eventLogId === undefined ? "" : `&eventLogId=${held.eventLogId}`;
+  await shellHttp(" resumed at the head", `?resumeFrom=${held.snapshotSequence}${log}`);
+  await shellHttp(
+    " resumed from an unknown log",
+    `?resumeFrom=${held.snapshotSequence}&eventLogId=0000000000000000`,
+  );
+  await shellHttp(" resumed from a bad cursor", `?resumeFrom=-1${log}`);
+}
+
 NodeFS.writeFileSync(outFile, `${JSON.stringify({ recordedFrom: baseUrl, probes }, null, 2)}\n`);
 for (const probe of probes) {
   const summary =
     probe.status ??
+    (probe.items && `${probe.outcome}, ${probe.items.length} items`) ??
     `${probe.outcome}, ${probe.transcript.filter((t) => t.from === "server").length} server frames`;
   console.log(`${String(summary).padEnd(28)} ${probe.name}`);
 }

@@ -3,7 +3,7 @@
     python3 compare.py captures/original.json captures/rust.json
 
 Values that differ on every run (trace ids, expiry times, tickets) are ignored.
-Exits non-zero when a probe named in --require differs or is missing.
+--verbose prints each differing field. Exits non-zero when a probe named in --require differs or is missing.
 """
 import json
 import sys
@@ -20,10 +20,29 @@ def normalize(value):
 
 
 def key(probe):
+    if "items" in probe:
+        return [normalize(probe["items"]), normalize(probe["exit"])]
     if "status" in probe:
         headers = probe["headers"]
         return [probe["status"], headers.get("content-type"), headers.get("cache-control"), normalize(probe["body"])]
     return normalize(probe["transcript"])
+
+
+def differences(a, b, path=""):
+    """Where two values differ, as (path, first, second)."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        if list(a) != list(b) and set(a) == set(b):
+            yield path + " key order", list(a), list(b)
+        for name in [*a, *(name for name in b if name not in a)]:
+            missing = "<absent>"
+            yield from differences(a.get(name, missing), b.get(name, missing), f"{path}.{name}")
+    elif isinstance(a, list) and isinstance(b, list):
+        if len(a) != len(b):
+            yield path + " length", len(a), len(b)
+        for index, (left, right) in enumerate(zip(a, b)):
+            yield from differences(left, right, f"{path}[{index}]")
+    elif a != b or type(a) is not type(b):
+        yield path, a, b
 
 
 def load(path):
@@ -31,7 +50,8 @@ def load(path):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--require=")]
+    verbose = "--verbose" in sys.argv
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
     required = [a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--require=")]
     reference, candidate = load(args[0]), load(args[1])
     different = []
@@ -41,9 +61,13 @@ def main():
         print(f"{'same     ' if same else 'DIFFERENT'} {name}")
         if not same:
             different.append(name)
+            if verbose and other is not None:
+                for path, left, right in differences(key(probe), key(other)):
+                    print(f"    {path}: {json.dumps(left)[:160]} | {json.dumps(right)[:160]}")
     print(f"{len(reference) - len(different)} same, {len(different)} different")
     failed = [name for name in different if any(name.startswith(prefix) for prefix in required)]
     sys.exit(1 if failed else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()
