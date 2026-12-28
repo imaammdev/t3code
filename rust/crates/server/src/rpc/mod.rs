@@ -64,6 +64,16 @@ pub fn authorize(session: &Session, method: &Method) -> Result<(), Failure> {
     }
 }
 
+/// With `T3CODE_TRACE_RPC=1`, prints each call a client makes: the quickest
+/// way to see what a client needs that is not ported yet.
+fn trace(tag: &str, call: &Call) {
+    static ENABLED: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var_os("T3CODE_TRACE_RPC").is_some());
+    if *ENABLED {
+        eprintln!("rpc {tag} {}", call.payload);
+    }
+}
+
 /// Builds the router. A method can only be registered under a tag the
 /// contract knows, and its permission check cannot be left out.
 pub struct Methods {
@@ -91,6 +101,7 @@ impl Methods {
         );
         self.registered.push(tag);
         self.router = self.router.unary(tag, move |caller: Caller, call| {
+            trace(tag, &call);
             let outcome = authorize(&caller.session, method).map(|()| handler(caller, call));
             async move {
                 match outcome {
@@ -117,12 +128,13 @@ impl Methods {
                 })
             };
             self.router = if method.stream {
-                self.router
-                    .stream(method.tag, move |caller: Caller, _call| {
-                        futures::stream::iter([Err(pending(&caller.session))])
-                    })
+                self.router.stream(method.tag, move |caller: Caller, call| {
+                    trace(method.tag, &call);
+                    futures::stream::iter([Err(pending(&caller.session))])
+                })
             } else {
-                self.router.unary(method.tag, move |caller: Caller, _call| {
+                self.router.unary(method.tag, move |caller: Caller, call| {
+                    trace(method.tag, &call);
                     let failure = pending(&caller.session);
                     async move { Err(failure) }
                 })
