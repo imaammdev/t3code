@@ -1,0 +1,9 @@
+{
+  "name": "rpc-conformance",
+  "private": true,
+  "description": "Drives the Rust RPC transport with the real Effect RPC client, at the version the clients ship.",
+  "type": "module",
+  "dependencies": {
+    "effect": "4.2.2"
+  }
+}
