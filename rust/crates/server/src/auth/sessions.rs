@@ -3,9 +3,10 @@
 //! A token is `<base64url(JSON claims)>.<signature>`. The signature proves the
 //! server issued it; the `auth_sessions` row decides whether it still counts.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -201,6 +202,32 @@ pub struct SessionStore {
     // ported this moves onto its dedicated database thread.
     db: Mutex<Connection>,
     signer: Signer,
+    /// How many sockets each session has open.
+    sockets: Arc<Mutex<HashMap<String, usize>>>,
+}
+
+/// One open socket of a session. Dropping it says the socket closed.
+pub struct Connected {
+    session_id: String,
+    sockets: Arc<Mutex<HashMap<String, usize>>>,
+}
+
+impl Drop for Connected {
+    fn drop(&mut self) {
+        let mut sockets = locked(&self.sockets);
+        if let Some(open) = sockets.get_mut(&self.session_id) {
+            *open -= 1;
+            if *open == 0 {
+                sockets.remove(&self.session_id);
+            }
+        }
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 impl SessionStore {
@@ -214,14 +241,42 @@ impl SessionStore {
         Self {
             db: Mutex::new(db),
             signer: Signer::new(signing_key),
+            sockets: Arc::default(),
+        }
+    }
+
+    pub(super) fn database(&self) -> MutexGuard<'_, Connection> {
+        locked(&self.db)
+    }
+
+    /// The sessions with a socket open now.
+    pub(super) fn connected(&self) -> Vec<String> {
+        locked(&self.sockets).keys().cloned().collect()
+    }
+
+    /// Counts a socket as open until the answer is dropped. The first one of a
+    /// session also stamps when it was last here.
+    pub fn connect(&self, session_id: &str, now: EpochMillis) -> Connected {
+        let first = {
+            let mut sockets = locked(&self.sockets);
+            let open = sockets.entry(session_id.to_owned()).or_default();
+            *open += 1;
+            *open == 1
+        };
+        if first
+            && let Err(error) =
+                super::access::mark_connected(&self.database(), session_id, &to_iso(now))
+        {
+            eprintln!("could not record that a session connected: {error}");
+        }
+        Connected {
+            session_id: session_id.to_owned(),
+            sockets: self.sockets.clone(),
         }
     }
 
     fn load(&self, session_id: &str) -> Result<Option<SessionRow>, VerifyError> {
-        let db = self
-            .db
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let db = self.database();
         let row = db
             .query_row(
                 "SELECT subject, scopes, method, expires_at, revoked_at
@@ -307,10 +362,7 @@ impl SessionStore {
         };
         let token = self.sign(&claims);
         let scopes = serde_json::to_string(&claims.scopes).expect("scopes always serialize");
-        let db = self
-            .db
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let db = self.database();
         db.execute(
             "INSERT INTO auth_sessions (
                 session_id, subject, scopes, method, client_label, client_device_type,
@@ -441,10 +493,7 @@ impl SessionStore {
     }
 
     pub fn revoke(&self, session_id: &str, now: EpochMillis) -> Result<bool, VerifyError> {
-        let db = self
-            .db
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let db = self.database();
         let changed = db.execute(
             "UPDATE auth_sessions SET revoked_at = ?2 WHERE session_id = ?1 AND revoked_at IS NULL",
             params![session_id, to_iso(now)],

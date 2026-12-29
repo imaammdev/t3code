@@ -8,9 +8,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use server::app::{AppState, app};
+use server::assets::Assets;
 use server::auth::http::{Auth, AuthConfig, ServerMode};
 use server::auth::sessions::{IssueInput, STANDARD_CLIENT_SCOPES, SessionMethod};
+use server::auth::{now_millis, to_iso};
 use server::environment::Environment;
+use server::lifecycle::Lifecycle;
+use server::rpc::Services;
 use server::shell::ShellStore;
 
 fn flag(name: &str) -> Option<String> {
@@ -78,15 +82,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         auth.descriptor.clone(),
     ));
     let shell = Arc::new(ShellStore::new(&config.state_dir));
-    let state = AppState {
-        auth,
-        rpc: Arc::new(server::rpc::router(environment.clone(), shell.clone())),
-        shell,
-        environment,
-    };
+    let assets = Arc::new(Assets::open(&config.state_dir)?);
 
     let bind = host.unwrap_or_else(|| "127.0.0.1".into());
     let listener = tokio::net::TcpListener::bind((bind.as_str(), port)).await?;
+    let lifecycle = Lifecycle::starting(&environment, &to_iso(now_millis()));
+    let services = Services {
+        auth: auth.clone(),
+        environment: environment.clone(),
+        shell: shell.clone(),
+        assets: assets.clone(),
+        lifecycle: Arc::new(lifecycle),
+    };
+    let state = AppState {
+        auth,
+        rpc: Arc::new(server::rpc::router(services)),
+        shell,
+        environment,
+        assets,
+    };
     println!("listening {}", listener.local_addr()?);
     axum::serve(listener, app(state)).await?;
     Ok(())

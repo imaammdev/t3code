@@ -25,6 +25,12 @@ const KEPT_HEADERS = [
   "connection",
   "vary",
   "access-control-allow-origin",
+  "content-security-policy",
+  "x-content-type-options",
+  "etag",
+  "last-modified",
+  "accept-ranges",
+  "content-range",
 ];
 
 function redact(value, key = "") {
@@ -194,6 +200,12 @@ async function stream(name, tag, payload, bearer = token) {
     exit: frames.find((frame) => frame?._tag === "Exit")?.exit ?? null,
   };
 }
+
+// One call that answers once.
+const unary = async (name, tag, payload, bearer = token) =>
+  socket(name, `${PROTOCOL}&wsTicket=${encodeURIComponent(await ticket("", bearer))}`, [
+    { send: request("1", tag, payload), until: sawExit("1") },
+  ]);
 
 const probes = [];
 const push = (entry) => {
@@ -438,6 +450,187 @@ if (held) {
   );
   await shellHttp(" resumed from a bad cursor", `?resumeFrom=-1${log}`);
 }
+
+// The other calls a client makes while it starts, against startup-fixtures.mjs's folders.
+const fixtures = process.env.STARTUP_FIXTURES;
+if (fixtures) {
+  const at = (file) => `${fixtures}/${file}`;
+  const activity = {
+    environmentId: "env",
+    clientId: "client",
+    clientKind: "web",
+    visible: true,
+    focused: true,
+    recentlyInteracted: true,
+    appState: "active",
+    lowPowerMode: "unknown",
+    scopes: [{ type: "server-config" }],
+    observedAt: "2026-01-01T00:00:00.000Z",
+    ttlMs: 60_000,
+  };
+  const ACTIVITY = "server.reportClientActivity";
+  push(await unary("activity: reported", ACTIVITY, activity));
+  push(await unary("activity: bad payload", ACTIVITY, {}));
+  const LIMITS = "server.getProviderRuntimeModeLimits";
+  const cwd = at("files");
+  push(await unary("limits: of a provider nobody has", LIMITS, { instanceId: "nope", cwd }));
+  push(await stream("stream: lifecycle", "subscribeServerLifecycle", {}));
+  push(await stream("stream: terminals", "subscribeTerminalMetadata", {}));
+  push(await stream("stream: clones", "subscribeProjectClones", {}));
+  push(await stream("stream: access", "subscribeAuthAccess", {}));
+
+  const READ = "projects.readFile";
+  const read = async (name, relativePath, more = {}) =>
+    push(await unary(`read: ${name}`, READ, { cwd, relativePath, ...more }));
+  await read("a file", "readme.md");
+  await read("a nested file", "sub/deep/note.txt");
+  await read("a path that walks back in", "sub/../sub/./deep//note.txt");
+  await read("a file with a byte order mark", "bom.txt");
+  await read("an empty file", "empty.txt");
+  await read("a file past the limit", "large.txt");
+  await read("a file past the limit as base64", "large.txt", { encoding: "base64" });
+  await read("a binary file", "binary.bin");
+  await read("a binary file as base64", "binary.bin", { encoding: "base64" });
+  await read("a file that is not UTF-8", "latin1.txt");
+  await read("a folder", "sub");
+  await read("a missing file", "missing.txt");
+  await read("a missing file, allowed", "missing.txt", { allowMissing: true });
+  await read("a missing folder, allowed", "no/such/file.txt", { allowMissing: true });
+  await read("a path through a file, allowed", "readme.md/x", { allowMissing: true });
+  await read("above the root", "../outside/secret.txt");
+  await read("above the root, allowed missing", "../missing.txt", { allowMissing: true });
+  await read("far above the root", "../../../../../../../../etc/hosts");
+  await read("walking out and back", "../files/readme.md");
+  await read("the root itself", ".");
+  await read("the root by another name", "sub/..");
+  await read("an absolute path", at("outside/secret.txt"));
+  await read("an absolute missing path", at("outside/none.txt"));
+  await read("an absolute missing path, allowed", at("outside/none.txt"), { allowMissing: true });
+  await read("a network path", "//host/share/file");
+  await read("a network path with backslashes", "\\\\host\\share");
+  await read("a backslash path", "sub\\deep\\note.txt");
+  await read("a home path that is missing", "~/no-such-file-for-the-startup-probe");
+  await read("a link inside the project", "inside-link.txt");
+  await read("a link out of the project", "outside-link.txt");
+  await read("a file below a link out of the project", "outside-folder/secret.txt");
+  await read("a missing file below a link out", "outside-folder/none.txt", { allowMissing: true });
+  await read("a dangling link", "dangling-link");
+  await read("a dangling link, allowed missing", "dangling-link", { allowMissing: true });
+  await read("a null option", "readme.md", { allowMissing: null, encoding: null });
+  await read("an empty path", "");
+  const state = process.env.STARTUP_STATE_DIR;
+  await read("the server's signing key", `${state}/secrets/server-signing-key.bin`);
+  await read("the server's database", `${state}/statev2.sqlite`);
+  await read("the server's settings", `${state}/environment-id`);
+  push(
+    await unary("read: a file in a missing project", READ, { cwd: at("no"), relativePath: "x" }),
+  );
+  push(
+    await unary("read: a file in a missing project, allowed", READ, {
+      cwd: at("no"),
+      relativePath: "x",
+      allowMissing: true,
+    }),
+  );
+  push(await unary("read: no path", READ, { cwd }));
+  push(await unary("read: a blank project", READ, { cwd: "  ", relativePath: "x" }));
+
+  const VCS = "subscribeVcsStatus";
+  const status = async (name, folder, more = {}) =>
+    push(await stream(`stream: status of ${name}`, VCS, { cwd: folder, ...more }));
+  for (const name of [
+    "clean",
+    "dirty",
+    "feature",
+    "feature-untracked",
+    "tracking-main",
+    "other-remote",
+    "based",
+    "detached",
+    "conflict",
+    "unborn",
+    "locked",
+    "hidden-untracked",
+    "broken",
+  ])
+    await status(name, at(`git/${name}`));
+  await status("a folder in a repository", at("git/dirty/sub"));
+  await status("dirty without the remote", at("git/dirty"), { includeRemote: false });
+  await status("dirty without its files", at("git/dirty"), { omitWorkingTreeFiles: true });
+  await status("clean without its files", at("git/clean"), { omitWorkingTreeFiles: true });
+  await status("no repository", cwd);
+  await status("a missing folder", at("no"));
+  await status("a blank folder", " ");
+
+  const ASSET = "assets.createUrl";
+  const icon = async (name, folder = at(`icons/${name}`)) => {
+    const minted = await unary(`icon: ${name}`, ASSET, {
+      resource: { _tag: "project-favicon", cwd: folder },
+    });
+    push(minted);
+    const url = minted.transcript.at(-1)?.frame?.exit?.value?.relativeUrl;
+    if (!url || url.endsWith("/project-favicon-missing")) return url;
+    push(await http(`icon served: ${name}`, "GET", url));
+    return url;
+  };
+  const url = await icon("candidate");
+  for (const name of [
+    "html-link",
+    "tsx-link",
+    "project-file",
+    "project-file-invalid",
+    "project-file-text",
+    "icns",
+    "override",
+    "override-outside",
+    "override-missing",
+    "link-inside",
+    "link-outside",
+    "fallback",
+  ])
+    await icon(name);
+  const none = await icon("none");
+  push(await http("icon served: none", "GET", none));
+  await icon("no project", at("files"));
+  push(await unary("icon: a missing cwd", ASSET, { resource: { _tag: "project-favicon" } }));
+  const [, , , signed, file] = url.split("/");
+  const served = await http("icon served: again", "GET", url);
+  const conditional = { headers: { "if-none-match": served.headers.etag } };
+  push(await http("icon served: unchanged", "GET", url, conditional));
+  push(await http("icon served: changed", "GET", url, { headers: { "if-none-match": 'W/"0-0"' } }));
+  push(await http("icon served: a range", "GET", url, { headers: { range: "bytes=1-4" } }));
+  push(await http("icon served: the end", "GET", url, { headers: { range: "bytes=-3" } }));
+  push(await http("icon served: past the end", "GET", url, { headers: { range: "bytes=9999-" } }));
+  push(await http("icon served: a bad range", "GET", url, { headers: { range: "bytes=4-1" } }));
+  push(await http("icon served: head", "HEAD", url));
+  push(await http("icon served: another name", "GET", `/api/assets/${signed}/other`));
+  push(
+    await http("icon served: a name that walks", "GET", `/api/assets/${signed}/%2e%2e%2f${file}`),
+  );
+  push(await http("icon served: no name", "GET", `/api/assets/${signed}`));
+  push(await http("icon served: forged", "GET", `/api/assets/${forged(signed)}/${file}`));
+  push(await http("icon served: unsigned", "GET", `/api/assets/${signed.split(".")[0]}/${file}`));
+  push(await http("icon served: nonsense", "GET", "/api/assets/a.b/c"));
+
+  if (narrow) {
+    for (const [tag, payload] of [
+      [ACTIVITY, activity],
+      [LIMITS, { instanceId: "nope", cwd }],
+      [READ, { cwd, relativePath: "readme.md" }],
+      [ASSET, { resource: { _tag: "project-favicon", cwd: at("icons/candidate") } }],
+    ])
+      push(await unary(`denied: ${tag}`, tag, payload, narrow));
+    for (const [tag, payload] of [
+      ["subscribeServerLifecycle", {}],
+      ["subscribeProjectClones", {}],
+      ["subscribeAuthAccess", {}],
+      [VCS, { cwd: at("git/clean") }],
+      ["subscribeTerminalMetadata", {}],
+    ])
+      push(await stream(`narrow stream: ${tag}`, tag, payload, narrow));
+  }
+}
+push(await unary("trace diagnostics", "server.getTraceDiagnostics", {}));
 
 NodeFS.writeFileSync(outFile, `${JSON.stringify({ recordedFrom: baseUrl, probes }, null, 2)}\n`);
 for (const probe of probes) {

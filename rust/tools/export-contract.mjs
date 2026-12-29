@@ -61,6 +61,89 @@ console.log(`${failures.length} schemas could not be exported`);
 for (const failure of failures.slice(0, 12))
   console.log(`  ${failure.tag} ${failure.part}: ${failure.message}`);
 
+async function sqlLayerOver(connection) {
+  const Effect = await effect("Effect");
+  const Layer = await effect("Layer");
+  const Reactivity = await effect("reactivity/Reactivity");
+  const SqlClient = await effect("sql/SqlClient");
+  const Statement = await effect("sql/Statement");
+  return Layer.effect(
+    SqlClient.SqlClient,
+    SqlClient.make({
+      acquirer: Effect.succeed(connection),
+      compiler: Statement.makeCompilerSqlite(),
+      spanAttributes: [],
+    }),
+  ).pipe(Layer.provideMerge(Reactivity.layer));
+}
+
+// The SQL the original lists sign-ins and finds a folder's project with, taken from its own stores
+// the same way.
+async function storeStatements() {
+  const Effect = await effect("Effect");
+  const Layer = await effect("Layer");
+  const Context = await effect("Context");
+  const DateTime = await effect("DateTime");
+  const PairingLinks = await load("apps/server/src/persistence/AuthPairingLinks.ts");
+  const Sessions = await load("apps/server/src/persistence/AuthSessions.ts");
+  const Devices = await load("apps/server/src/persistence/AuthConnectDevices.ts");
+  const Projects = await load("apps/server/src/orchestration-v2/ProjectStore.ts");
+  const notes = [];
+  const execute = (sql, params) =>
+    Effect.sync(() => {
+      notes.push({ sql, params });
+      return [];
+    });
+  const connection = {
+    execute,
+    executeRaw: execute,
+    executeValues: execute,
+    executeValuesUnprepared: execute,
+    executeUnprepared: execute,
+  };
+  const context = await Effect.runPromise(
+    Effect.scoped(
+      Layer.build(
+        Layer.mergeAll(PairingLinks.layer, Sessions.layer, Devices.layer, Projects.layer).pipe(
+          Layer.provideMerge(await sqlLayerOver(connection)),
+        ),
+      ),
+    ),
+  );
+  const now = DateTime.makeUnsafe(0);
+  const session = "00000000-0000-4000-8000-000000000000";
+  const names = new Map([
+    [DateTime.formatIso(now), "now"],
+    [session, "session"],
+    ["/$root", "workspaceRoot"],
+  ]);
+  const record = async (call) => {
+    notes.length = 0;
+    await Effect.runPromise(call);
+    const found = notes.filter(({ sql }) => /^\s*(SELECT|UPDATE)/.test(sql));
+    if (found.length !== 1) throw new Error(`${found.length} statements where one was expected`);
+    const params = found[0].params.map((param) => {
+      if (!names.has(param)) throw new Error(`a statement binds ${param}`);
+      return names.get(param);
+    });
+    return { sql: found[0].sql, params };
+  };
+  const sessions = Context.get(context, Sessions.AuthSessionRepository);
+  return {
+    pairingLinks: await record(
+      Context.get(context, PairingLinks.AuthPairingLinkRepository).listActive({ now }),
+    ),
+    sessions: await record(sessions.listActive({ now, connectedSessionIds: [session] })),
+    connectDevices: await record(Context.get(context, Devices.AuthConnectDeviceRepository).list()),
+    connected: await record(
+      sessions.setLastConnectedAt({ sessionId: session, lastConnectedAt: now }),
+    ),
+    projectAt: await record(
+      Context.get(context, Projects.ProjectStoreV2).findActiveByWorkspaceRoot("/$root"),
+    ),
+  };
+}
+
 // The SQL the original reads thread shells with, compiled by the original's own
 // stores against a database that only takes notes. Each `?` is named by what
 // the original bound there, or carries the constant it bound.
@@ -69,9 +152,6 @@ async function shellStatements() {
   const Layer = await effect("Layer");
   const Context = await effect("Context");
   const Digest = await effect("crypto/Digest");
-  const Reactivity = await effect("reactivity/Reactivity");
-  const SqlClient = await effect("sql/SqlClient");
-  const Statement = await effect("sql/Statement");
   const ProjectionStore = await load("apps/server/src/orchestration-v2/ProjectionStore.ts");
   const ProjectStore = await load("apps/server/src/orchestration-v2/ProjectStore.ts");
 
@@ -115,14 +195,7 @@ async function shellStatements() {
     executeValuesUnprepared: execute,
     executeUnprepared: execute,
   };
-  const sqlLayer = Layer.effect(
-    SqlClient.SqlClient,
-    SqlClient.make({
-      acquirer: Effect.succeed(connection),
-      compiler: Statement.makeCompilerSqlite(),
-      spanAttributes: [],
-    }),
-  ).pipe(Layer.provideMerge(Reactivity.layer));
+  const sqlLayer = await sqlLayerOver(connection);
   const digestLayer = Layer.succeed(Digest.Digest, {});
   const context = await Effect.runPromise(
     Effect.scoped(
@@ -191,6 +264,9 @@ async function stateTables(statements) {
     "orchestration_events",
     "idx_orchestration_events_application_high_water",
     "orchestration_v2_projection_metadata",
+    "auth_sessions",
+    "auth_pairing_links",
+    "auth_connect_devices",
   ])
     named.add(name);
   const rows = await Effect.runPromise(
@@ -205,6 +281,277 @@ async function stateTables(statements) {
     ),
   );
   return rows.filter(({ name }) => named.has(name)).map(({ sql }) => `${sql};\n`);
+}
+
+// What the other calls a client makes while it starts need: the payloads they take, how a project's
+// icon is found and served, how sign-ins are listed, and which files git counts lines of.
+async function exportCalls({ write, sourceOf, privateList }) {
+  const projectFile = await load("packages/contracts/src/t3ProjectFile.ts");
+  const favicon = await load("packages/shared/src/projectFavicon.ts");
+  const media = await load("packages/shared/src/mediaPreview.ts");
+  const auth = await load("packages/contracts/src/auth.ts");
+  const environmentAuth = await load("apps/server/src/auth/EnvironmentAuth.ts");
+  const pairingLinks = await load("apps/server/src/persistence/AuthPairingLinks.ts");
+  const { isBinaryFormat } = await load("apps/server/src/vcs/binaryFormatDiff.ts");
+  const requireFromServer = NodeModule.createRequire(
+    NodePath.join(repoRoot, "apps/server/package.json"),
+  );
+  const fromServer = (name) => import(NodeURL.pathToFileURL(requireFromServer.resolve(name)).href);
+  const { characterEntities } = await fromServer("character-entities");
+  const { characterEntitiesLegacy } = await fromServer("character-entities-legacy");
+
+  const RESOLVER = "apps/server/src/project/ProjectFaviconResolver.ts";
+  const resolver = sourceOf(RESOLVER);
+  const c1 = /HTML_C1_REPLACEMENTS[^{]*(\{[^}]*\})/.exec(
+    resolver.slice(resolver.indexOf("const HTML_C1_REPLACEMENTS")),
+  );
+  const alphabet = /BASE64URL_ALPHABET = "([^"]+)"/.exec(
+    sourceOf("packages/contracts/src/auth.ts"),
+  );
+  // Every extension the classifiers name, asked of the original one by one.
+  const extensions = new Set(
+    ["filePreview", "mediaPreview", "video", "image"]
+      .flatMap((name) => [
+        ...sourceOf(`packages/shared/src/${name}.ts`)
+          .toLowerCase()
+          .matchAll(/[a-z0-9-]+/g),
+      ])
+      .map(([word]) => word),
+  );
+  const letters = "abcdefghijklmnopqrstuvwxyz0123456789";
+  for (const a of letters)
+    for (const b of ["", ...letters]) for (const c of ["", ...letters]) extensions.add(a + b + c);
+  const definitions = (tag) => methods[tag].payload.definitions;
+  const payloads = {};
+  for (const tag of [
+    "assets.createUrl",
+    "projects.readFile",
+    "server.getProviderRuntimeModeLimits",
+    "server.reportClientActivity",
+    "subscribeVcsStatus",
+  ]) {
+    if (Object.keys(definitions(tag)).length > 0) throw new Error(`${tag} has shared definitions`);
+    payloads[tag] = methods[tag].payload.schema;
+  }
+  // Letters that differ only by case or accent share a group, as `localeCompare` ranks them.
+  const base = new Intl.Collator("en", { sensitivity: "base" });
+  const collation = [];
+  for (const letter of Array.from({ length: 0x17f }, (_, index) =>
+    String.fromCharCode(1 + index),
+  ).toSorted((a, b) => a.localeCompare(b, "en"))) {
+    const last = collation.at(-1);
+    if (last !== undefined && base.compare(last[0], letter) === 0) last.push(letter);
+    else collation.push([letter]);
+  }
+  const { projectAt, ...access } = await storeStatements();
+  write("startup-calls.json", {
+    payloads,
+    collation: collation.map((group) => group.join("")),
+    projectFile: {
+      name: projectFile.T3_PROJECT_FILE_NAME,
+      schema: Schema.toJsonSchemaDocument(projectFile.T3ProjectFile).schema,
+    },
+    favicon: {
+      candidates: privateList("FAVICON_CANDIDATES", RESOLVER),
+      sourceFiles: privateList("ICON_SOURCE_FILES", RESOLVER),
+      fallbacks: privateList("FALLBACK_FAVICON_CANDIDATES", RESOLVER),
+      missing: favicon.PROJECT_FAVICON_FALLBACK_MARKER,
+      mimeTypes: Object.fromEntries(
+        favicon.PROJECT_FAVICON_EXTENSIONS.map((extension) => [
+          extension,
+          media.mediaMimeTypeFromExtension(extension),
+        ]),
+      ),
+      expressionKeywords: privateList("JS_EXPRESSION_KEYWORDS", RESOLVER),
+      statementHeads: privateList("JS_STATEMENT_HEAD_KEYWORDS", RESOLVER),
+      entities: characterEntities,
+      legacyEntities: characterEntitiesLegacy,
+      c1Replacements: Object.fromEntries(
+        [...c1[1].matchAll(/(0x\w+): (0x\w+)/g)].map(([, from, to]) => [Number(from), Number(to)]),
+      ),
+    },
+    projectAt,
+    access: {
+      statements: access,
+      legacyScopes: auth.authScopeResponse(AuthEnvironmentScope.literals).scopes,
+      codeAlphabet: auth.PAIRING_CODE_ALPHABET,
+      thumbprintAlphabet: alphabet[1],
+      hiddenSubject: environmentAuth.INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT,
+      hiddenSubjectPrefix: pairingLinks.MCP_APPROVAL_SUBJECT_PREFIX,
+    },
+    binaryExtensions: [...extensions].filter((name) => isBinaryFormat(`x.${name}`)).sort(),
+  });
+  write("startup-cases.json", {
+    remotes: await remoteCases(),
+    iconSources: await iconSourceCases(resolver, { characterEntities, characterEntitiesLegacy }),
+    verificationCodes: Object.fromEntries(
+      ["", "short", "AZaz09-_", "fixture+/key"].map((key) => [
+        key,
+        auth.connectDeviceVerificationCode(key),
+      ]),
+    ),
+    sortedNames: [
+      ..."b a B A _z -y .x 10 9 a.b a-b a_b ab a/b é e f src/a.rs src/A.rs Src/b.rs src.rs".split(
+        " ",
+      ),
+      ..."README.md readme.txt ~x #x x~ xé xe xf package.json packages/a".split(" "),
+      "a b",
+      "new name",
+      "new\nname",
+      "new/",
+    ].toSorted((a, b) => a.localeCompare(b, "en")),
+    binaryNames: Object.fromEntries(
+      [
+        "a.PNG",
+        "a.png.txt",
+        "png",
+        "a.svg",
+        "a.db",
+        "a.webm-audio",
+        ".zip",
+        "d.zip/a",
+        "é.pdf",
+      ].map((name) => [name, isBinaryFormat(name)]),
+    ),
+  });
+}
+
+// Inputs with the answers the original's own code gives, for the Rust tests.
+async function remoteCases() {
+  const { sourceControlDefinitions } = await load(
+    "apps/server/src/sourceControl/sourceControlDefinitions.ts",
+  );
+  const hosts = [
+    ..."github.com GitHub.com ssh.github.com team.ghe.com github.example.com my-github.example.com".split(
+      " ",
+    ),
+    ..."gitlab.com altssh.gitlab.com gitlab.example.com bitbucket.org altssh.bitbucket.org".split(
+      " ",
+    ),
+    ..."bitbucket.example.com dev.azure.com ssh.dev.azure.com team.visualstudio.com codeberg.org".split(
+      " ",
+    ),
+    ..."gitea.example.com forgejo.example.com git.cafe staging.git.cafe git.example.com localhost".split(
+      " ",
+    ),
+    ..."source.tanstack.com origin.cursor.com notgithub.com github.com.example.com 10.0.0.1 [::1]".split(
+      " ",
+    ),
+  ];
+  const urls = hosts.flatMap((host) => [
+    `https://${host}/a/b.git`,
+    `https://user:pw@${host}/a/b`,
+    `http://${host}:8080/a/b.git`,
+    `https://${host}/scm/KEY/slug.git`,
+    `https://${host}/mount/projects/KEY/repos/slug`,
+    `https://${host}`,
+    `ssh://git@${host}:2222/a/b.git`,
+    `git@${host}:a/b.git`,
+    `${host}:a/b.git`,
+    `git://${host}/a/b`,
+  ]);
+  urls.push(
+    ..."/srv/git/a.git ../a.git file:///srv/a.git C:\\repo C:/repo a::b git@host::x -a@b:c".split(
+      " ",
+    ),
+    ..."git@[::1]:a/b git@github.com:/a/b git@github.com: @github.com:a/b https:// github.com/a/b".split(
+      " ",
+    ),
+    ..."user@name@github.com:a/b git@github.com:22:a/b ssh://github.com https://github.com:443/a/b".split(
+      " ",
+    ),
+    "",
+    " git@github.com:a/b ",
+    "git@github.com:a b/c d",
+  );
+  return Object.fromEntries(
+    urls.map((url) => [url, sourceControlDefinitions.recognizeRemote(url) ?? null]),
+  );
+}
+
+async function iconSourceCases(resolver, entities) {
+  // The scanner is private, so its own source text is run here.
+  const start = resolver.indexOf("// A quote opens a value only right after");
+  const end = resolver.indexOf("export class ProjectFaviconResolutionError");
+  const scannerStart = resolver.indexOf("export function decodeHtmlAttribute");
+  const scannerEnd = resolver.indexOf("export const optionOnNotFound");
+  if ([start, end, scannerStart, scannerEnd].includes(-1))
+    throw new Error("the icon scanner moved");
+  const code = NodeModule.stripTypeScriptTypes(
+    `${resolver.slice(start, end)}\n${resolver.slice(scannerStart, scannerEnd)}`.replaceAll(
+      /^export /gm,
+      "",
+    ),
+  );
+  const extract = new Function(
+    "characterEntities",
+    "characterEntitiesLegacy",
+    `${code}\nreturn extractIconHrefs;`,
+  )(entities.characterEntities, entities.characterEntitiesLegacy);
+  const link = (attributes) => `<link ${attributes}>`;
+  const sources = [
+    link('rel="icon" href="/a.svg"'),
+    link("rel=icon href=/a.svg"),
+    link("rel=icon href=/a.svg/"),
+    link("rel='shortcut icon' href='a b.svg'"),
+    link('rel="iconic" href="/a.svg"'),
+    link('rel="mask-icon" href="/a.svg"'),
+    link('REL="ICON" HREF="/A.svg?v=1#x"'),
+    link('href="/a.svg" rel="apple icon"'),
+    link('rel="stylesheet" rel="icon" href="/a.svg"'),
+    link('rel="icon" href="?v=1"'),
+    link('rel="icon" href=""'),
+    link('rel="icon"'),
+    link('data-x="a>b" rel="icon" href="/a.svg"'),
+    link('rel="icon" title="x href="/a.svg"'),
+    link("rel = icon href = {logo}"),
+    link('rel="icon" href="{logo}"'),
+    link(
+      'rel="&#105;con" href="/a&amp;b&sol;c&#x2f;d&#47e&copy&copy=1&copyx&notin;&bogus;&#0;&#128;&#x110000;"',
+    ),
+    "<linkrel='icon' href='/a.svg'>",
+    "<link\nrel='icon'\n\thref='/a.svg'\n/>",
+    "<link rel='icon' <link rel='icon' href='/b.svg'>",
+    "<link rel='icon' href='/unclosed.svg>",
+    "<!-- <link rel='icon' href='/no.svg'> --><link rel='icon' href='/yes.svg'>",
+    "<!--><link rel='icon' href='/yes.svg'>",
+    "<!---><link rel='icon' href='/yes.svg'>",
+    "<!-- a --!><link rel='icon' href='/yes.svg'>",
+    "<!-- open <link rel='icon' href='/no.svg'>",
+    '<Link rel="icon" href="/component.svg" />',
+    '<link rel="icon" href={`/x.svg`} />',
+    '{ rel: "icon", href: "/a.svg" }',
+    "{ 'rel': 'shortcut icon', 'href': '/a.svg' }",
+    '{ href: "/a.svg", rel: "icon" }, { rel: "icon", href: "/b.svg" }',
+    '{ rel: "iconic", href: "/a.svg" }',
+    '{ xrel: "icon", href: "/a.svg" }',
+    '{ rel: "icon", xhref: "/a.svg" }',
+    '{ rel: "icon", href: "/a\\"b\\c.svg?v=1" }',
+    "{ rel: \"icon\", href: '/it\\'s.svg' }",
+    '{/* x */rel: "icon",/* y */href: "/a.svg" }',
+    '// { rel: "icon", href: "/no.svg" }\n{ rel: "icon", href: "/yes.svg" }',
+    '/* { rel: "icon", href: "/no.svg" } */',
+    'const u = "http://x"; const v = { rel: "icon", href: "/a.svg" };',
+    'const r = /[/*]/; const v = { rel: "icon", href: "/a.svg" }; // */',
+    'if (x) /\\/*/.test(y); const v = { rel: "icon", href: "/a.svg" };',
+    'a / b; // c\nconst v = { rel: "icon", href: "/a.svg" };',
+    'x = a++ / 2 /* { rel: "icon", href: "/no.svg" } */;',
+    "const t = `// ${a /* ` */} /* `; const v = { rel: 'icon', href: '/a.svg' };",
+    'return <p>// text {/* { rel: "icon", href: "/no.svg" } */} <link rel="icon" href="/a.svg" /></p>;',
+    'return <><a href="//x">/* text</a><link rel="icon" href="/a.svg"/></>;',
+    'const f = <T,>(x: T) => x; // <link rel="icon" href="/no.svg">',
+    'const f = <T extends object>(x: T) => x; // <link rel="icon" href="/no.svg">',
+    'const x = a < b; // <link rel="icon" href="/no.svg">',
+    'const s = "unclosed\n// <link rel=icon href=/no.svg>\n<link rel="icon" href="/a.svg">',
+    'yield /* c */ <link rel="icon" href="/a.svg" />',
+    'obj.return / 2 // <link rel="icon" href="/no.svg">',
+    "/* never closed { rel: 'icon', href: '/no.svg' }",
+    'rel: "icon", href: "/top.svg"',
+    '{ rel: "icon"\n, href\t:\n"/spaced.svg" }',
+  ];
+  return sources.flatMap((source) =>
+    [true, false].map((html) => ({ source, html, hrefs: [...extract(source, html)] })),
+  );
 }
 
 // Settings: the encoded shape as a standalone JSON Schema, the document a
@@ -291,13 +638,11 @@ if (rustFile) {
   // Two key lists the contracts keep private. The digest covers both, so a
   // list read wrongly stops the export.
   const { canonicalJsonDigest } = await load("packages/contracts/src/canonicalDigest.ts");
-  const settingsSource = NodeFS.readFileSync(
-    NodePath.join(repoRoot, "packages/contracts/src/settings.ts"),
-    "utf8",
-  );
-  const privateList = (name) => {
-    const list = new RegExp(`const ${name}\\b[^\\[]*\\[([^\\]]*)\\]`).exec(settingsSource);
-    if (list === null) throw new Error(`${name} is not in settings.ts`);
+  const sourceOf = (relative) => NodeFS.readFileSync(NodePath.join(repoRoot, relative), "utf8");
+  const SETTINGS_SOURCE = "packages/contracts/src/settings.ts";
+  const privateList = (name, file = SETTINGS_SOURCE) => {
+    const list = new RegExp(`const ${name}\\b[^\\[]*\\[([^\\]]*)\\]`).exec(sourceOf(file));
+    if (list === null) throw new Error(`${name} is not in ${file}`);
     return [...list[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
   };
   const nestedSettings = privateList("SPARSE_NESTED_SETTINGS_KEYS").sort();
@@ -332,6 +677,8 @@ if (rustFile) {
     ].join(""),
   );
   console.log(`shell: ${shellFields.length} fields, ${Object.keys(statements).length} queries`);
+
+  await exportCalls({ write, sourceOf, privateList });
 
   // The upstream release whose wire contract all of this was exported from.
   const serverPackage = requireFromServer("./package.json");

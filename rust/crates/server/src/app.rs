@@ -7,13 +7,15 @@ use axum::Router as HttpRouter;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::{Query, State, WebSocketUpgrade};
 use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE, VARY};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde_json::json;
 use wire_rpc::{Options, Router};
 
+use crate::assets::Assets;
 use crate::auth::http::{Auth, trace_id};
+use crate::auth::now_millis;
 use crate::environment::Environment;
 use crate::rpc::Caller;
 use crate::settings::{CLIENT_CAPABILITIES_QUERY_PARAM, SettingsClient};
@@ -30,6 +32,7 @@ pub struct AppState {
     pub rpc: Arc<Router<Caller>>,
     pub environment: Arc<Environment>,
     pub shell: Arc<ShellStore>,
+    pub assets: Arc<Assets>,
 }
 
 /// The public descriptor. Any origin may read it: a client uses it to learn
@@ -81,7 +84,11 @@ async fn rpc_socket(
                 .map(String::as_str),
         ),
     };
-    upgrade.on_upgrade(move |socket| serve_socket(socket, state.rpc, caller, options))
+    upgrade.on_upgrade(move |socket| async move {
+        let session = &caller.session.session_id;
+        let _connected = state.auth.sessions.connect(session, now_millis());
+        serve_socket(socket, state.rpc, caller, options).await;
+    })
 }
 
 /// Reading threads needs the same permission here as over the socket.
@@ -161,6 +168,22 @@ async fn shell_snapshot(
     }
 }
 
+/// A signed file. The URL itself is the credential, so any page may load it.
+async fn asset(
+    State(state): State<AppState>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    let served = tokio::task::spawn_blocking(move || {
+        let rest = uri.path().strip_prefix("/api/assets/").unwrap_or_default();
+        state.assets.serve(rest, &method, &headers)
+    });
+    served
+        .await
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
 async fn not_found() -> Response {
     (
         StatusCode::NOT_FOUND,
@@ -175,6 +198,7 @@ pub fn app(state: AppState) -> HttpRouter {
         .merge(crate::auth::http::routes().with_state(state.auth.clone()))
         .route("/.well-known/t3/environment", get(environment_descriptor))
         .route("/api/orchestration/shell", get(shell_snapshot))
+        .route("/api/assets/{*rest}", get(asset))
         .route("/ws", get(rpc_socket))
         .fallback(not_found)
         .with_state(state)

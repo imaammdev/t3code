@@ -1,9 +1,16 @@
 pub mod app;
+pub mod assets;
 pub mod auth;
 pub mod config_stream;
+pub mod contract_data;
 pub mod environment;
 pub mod keybindings;
+pub mod lifecycle;
+pub mod paths;
+pub mod project_file;
 pub mod rpc;
 pub mod settings;
 pub mod shell;
+pub mod trace_diagnostics;
+pub mod vcs;
 pub mod ws;

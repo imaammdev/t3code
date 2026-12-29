@@ -4,6 +4,7 @@
 //! token and ticket encodings) are the TypeScript server's, so either server
 //! can run against a state directory the other created.
 
+pub mod access;
 pub mod http;
 pub mod secrets;
 pub mod sessions;

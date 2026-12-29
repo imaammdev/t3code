@@ -1,0 +1,2069 @@
+{
+  "remotes": {
+    "https://github.com/a/b.git": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "https://user:pw@github.com/a/b": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "http://github.com:8080/a/b.git": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com:8080"
+    },
+    "https://github.com/scm/KEY/slug.git": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "https://github.com/mount/projects/KEY/repos/slug": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "https://github.com": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "ssh://git@github.com:2222/a/b.git": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "git@github.com:a/b.git": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "github.com:a/b.git": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "git://github.com/a/b": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "https://GitHub.com/a/b.git": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "https://user:pw@GitHub.com/a/b": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "http://GitHub.com:8080/a/b.git": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com:8080"
+    },
+    "https://GitHub.com/scm/KEY/slug.git": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "https://GitHub.com/mount/projects/KEY/repos/slug": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "https://GitHub.com": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "ssh://git@GitHub.com:2222/a/b.git": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "git@GitHub.com:a/b.git": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "GitHub.com:a/b.git": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "git://GitHub.com/a/b": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "https://ssh.github.com/a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://ssh.github.com"
+    },
+    "https://user:pw@ssh.github.com/a/b": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://ssh.github.com"
+    },
+    "http://ssh.github.com:8080/a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://ssh.github.com:8080"
+    },
+    "https://ssh.github.com/scm/KEY/slug.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://ssh.github.com"
+    },
+    "https://ssh.github.com/mount/projects/KEY/repos/slug": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://ssh.github.com"
+    },
+    "https://ssh.github.com": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://ssh.github.com"
+    },
+    "ssh://git@ssh.github.com:2222/a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://ssh.github.com"
+    },
+    "git@ssh.github.com:a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://ssh.github.com"
+    },
+    "ssh.github.com:a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://ssh.github.com"
+    },
+    "git://ssh.github.com/a/b": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://ssh.github.com"
+    },
+    "https://team.ghe.com/a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://team.ghe.com"
+    },
+    "https://user:pw@team.ghe.com/a/b": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://team.ghe.com"
+    },
+    "http://team.ghe.com:8080/a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://team.ghe.com:8080"
+    },
+    "https://team.ghe.com/scm/KEY/slug.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://team.ghe.com"
+    },
+    "https://team.ghe.com/mount/projects/KEY/repos/slug": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://team.ghe.com"
+    },
+    "https://team.ghe.com": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://team.ghe.com"
+    },
+    "ssh://git@team.ghe.com:2222/a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://team.ghe.com"
+    },
+    "git@team.ghe.com:a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://team.ghe.com"
+    },
+    "team.ghe.com:a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://team.ghe.com"
+    },
+    "git://team.ghe.com/a/b": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://team.ghe.com"
+    },
+    "https://github.example.com/a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.example.com"
+    },
+    "https://user:pw@github.example.com/a/b": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.example.com"
+    },
+    "http://github.example.com:8080/a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.example.com:8080"
+    },
+    "https://github.example.com/scm/KEY/slug.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.example.com"
+    },
+    "https://github.example.com/mount/projects/KEY/repos/slug": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.example.com"
+    },
+    "https://github.example.com": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.example.com"
+    },
+    "ssh://git@github.example.com:2222/a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.example.com"
+    },
+    "git@github.example.com:a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.example.com"
+    },
+    "github.example.com:a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.example.com"
+    },
+    "git://github.example.com/a/b": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.example.com"
+    },
+    "https://my-github.example.com/a/b.git": {
+      "kind": "unknown",
+      "name": "my-github.example.com",
+      "baseUrl": "https://my-github.example.com"
+    },
+    "https://user:pw@my-github.example.com/a/b": {
+      "kind": "unknown",
+      "name": "my-github.example.com",
+      "baseUrl": "https://my-github.example.com"
+    },
+    "http://my-github.example.com:8080/a/b.git": {
+      "kind": "unknown",
+      "name": "my-github.example.com:8080",
+      "baseUrl": "https://my-github.example.com:8080"
+    },
+    "https://my-github.example.com/scm/KEY/slug.git": {
+      "kind": "unknown",
+      "name": "my-github.example.com",
+      "baseUrl": "https://my-github.example.com"
+    },
+    "https://my-github.example.com/mount/projects/KEY/repos/slug": {
+      "kind": "unknown",
+      "name": "my-github.example.com",
+      "baseUrl": "https://my-github.example.com"
+    },
+    "https://my-github.example.com": {
+      "kind": "unknown",
+      "name": "my-github.example.com",
+      "baseUrl": "https://my-github.example.com"
+    },
+    "ssh://git@my-github.example.com:2222/a/b.git": {
+      "kind": "unknown",
+      "name": "my-github.example.com",
+      "baseUrl": "https://my-github.example.com"
+    },
+    "git@my-github.example.com:a/b.git": {
+      "kind": "unknown",
+      "name": "my-github.example.com",
+      "baseUrl": "https://my-github.example.com"
+    },
+    "my-github.example.com:a/b.git": {
+      "kind": "unknown",
+      "name": "my-github.example.com",
+      "baseUrl": "https://my-github.example.com"
+    },
+    "git://my-github.example.com/a/b": {
+      "kind": "unknown",
+      "name": "my-github.example.com",
+      "baseUrl": "https://my-github.example.com"
+    },
+    "https://gitlab.com/a/b.git": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "https://user:pw@gitlab.com/a/b": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "http://gitlab.com:8080/a/b.git": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com:8080"
+    },
+    "https://gitlab.com/scm/KEY/slug.git": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "https://gitlab.com/mount/projects/KEY/repos/slug": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "https://gitlab.com": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "ssh://git@gitlab.com:2222/a/b.git": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "git@gitlab.com:a/b.git": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "gitlab.com:a/b.git": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "git://gitlab.com/a/b": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "https://altssh.gitlab.com/a/b.git": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "https://user:pw@altssh.gitlab.com/a/b": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "http://altssh.gitlab.com:8080/a/b.git": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "https://altssh.gitlab.com/scm/KEY/slug.git": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "https://altssh.gitlab.com/mount/projects/KEY/repos/slug": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "https://altssh.gitlab.com": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "ssh://git@altssh.gitlab.com:2222/a/b.git": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "git@altssh.gitlab.com:a/b.git": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "altssh.gitlab.com:a/b.git": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "git://altssh.gitlab.com/a/b": {
+      "kind": "gitlab",
+      "name": "GitLab",
+      "baseUrl": "https://gitlab.com"
+    },
+    "https://gitlab.example.com/a/b.git": {
+      "kind": "gitlab",
+      "name": "GitLab Self-Hosted",
+      "baseUrl": "https://gitlab.example.com"
+    },
+    "https://user:pw@gitlab.example.com/a/b": {
+      "kind": "gitlab",
+      "name": "GitLab Self-Hosted",
+      "baseUrl": "https://gitlab.example.com"
+    },
+    "http://gitlab.example.com:8080/a/b.git": {
+      "kind": "gitlab",
+      "name": "GitLab Self-Hosted",
+      "baseUrl": "https://gitlab.example.com:8080"
+    },
+    "https://gitlab.example.com/scm/KEY/slug.git": {
+      "kind": "gitlab",
+      "name": "GitLab Self-Hosted",
+      "baseUrl": "https://gitlab.example.com"
+    },
+    "https://gitlab.example.com/mount/projects/KEY/repos/slug": {
+      "kind": "gitlab",
+      "name": "GitLab Self-Hosted",
+      "baseUrl": "https://gitlab.example.com"
+    },
+    "https://gitlab.example.com": {
+      "kind": "gitlab",
+      "name": "GitLab Self-Hosted",
+      "baseUrl": "https://gitlab.example.com"
+    },
+    "ssh://git@gitlab.example.com:2222/a/b.git": {
+      "kind": "gitlab",
+      "name": "GitLab Self-Hosted",
+      "baseUrl": "https://gitlab.example.com"
+    },
+    "git@gitlab.example.com:a/b.git": {
+      "kind": "gitlab",
+      "name": "GitLab Self-Hosted",
+      "baseUrl": "https://gitlab.example.com"
+    },
+    "gitlab.example.com:a/b.git": {
+      "kind": "gitlab",
+      "name": "GitLab Self-Hosted",
+      "baseUrl": "https://gitlab.example.com"
+    },
+    "git://gitlab.example.com/a/b": {
+      "kind": "gitlab",
+      "name": "GitLab Self-Hosted",
+      "baseUrl": "https://gitlab.example.com"
+    },
+    "https://bitbucket.org/a/b.git": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "https://user:pw@bitbucket.org/a/b": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "http://bitbucket.org:8080/a/b.git": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "https://bitbucket.org/scm/KEY/slug.git": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "https://bitbucket.org/mount/projects/KEY/repos/slug": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "https://bitbucket.org": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "ssh://git@bitbucket.org:2222/a/b.git": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "git@bitbucket.org:a/b.git": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "bitbucket.org:a/b.git": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "git://bitbucket.org/a/b": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "https://altssh.bitbucket.org/a/b.git": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "https://user:pw@altssh.bitbucket.org/a/b": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "http://altssh.bitbucket.org:8080/a/b.git": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "https://altssh.bitbucket.org/scm/KEY/slug.git": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "https://altssh.bitbucket.org/mount/projects/KEY/repos/slug": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "https://altssh.bitbucket.org": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "ssh://git@altssh.bitbucket.org:2222/a/b.git": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "git@altssh.bitbucket.org:a/b.git": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "altssh.bitbucket.org:a/b.git": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "git://altssh.bitbucket.org/a/b": {
+      "kind": "bitbucket",
+      "name": "Bitbucket",
+      "baseUrl": "https://bitbucket.org"
+    },
+    "https://bitbucket.example.com/a/b.git": {
+      "kind": "bitbucket",
+      "name": "Bitbucket Self-Hosted",
+      "baseUrl": "https://bitbucket.example.com"
+    },
+    "https://user:pw@bitbucket.example.com/a/b": {
+      "kind": "bitbucket",
+      "name": "Bitbucket Self-Hosted",
+      "baseUrl": "https://bitbucket.example.com"
+    },
+    "http://bitbucket.example.com:8080/a/b.git": {
+      "kind": "bitbucket",
+      "name": "Bitbucket Self-Hosted",
+      "baseUrl": "https://bitbucket.example.com:8080"
+    },
+    "https://bitbucket.example.com/scm/KEY/slug.git": {
+      "kind": "bitbucket-data-center",
+      "name": "Bitbucket Data Center",
+      "baseUrl": "https://bitbucket.example.com"
+    },
+    "https://bitbucket.example.com/mount/projects/KEY/repos/slug": {
+      "kind": "bitbucket-data-center",
+      "name": "Bitbucket Data Center",
+      "baseUrl": "https://bitbucket.example.com/mount"
+    },
+    "https://bitbucket.example.com": {
+      "kind": "bitbucket-data-center",
+      "name": "Bitbucket Data Center",
+      "baseUrl": "https://bitbucket.example.com"
+    },
+    "ssh://git@bitbucket.example.com:2222/a/b.git": {
+      "kind": "bitbucket-data-center",
+      "name": "Bitbucket Data Center",
+      "baseUrl": "https://bitbucket.example.com"
+    },
+    "git@bitbucket.example.com:a/b.git": {
+      "kind": "bitbucket-data-center",
+      "name": "Bitbucket Data Center",
+      "baseUrl": "https://bitbucket.example.com"
+    },
+    "bitbucket.example.com:a/b.git": {
+      "kind": "bitbucket-data-center",
+      "name": "Bitbucket Data Center",
+      "baseUrl": "https://bitbucket.example.com"
+    },
+    "git://bitbucket.example.com/a/b": {
+      "kind": "bitbucket-data-center",
+      "name": "Bitbucket Data Center",
+      "baseUrl": "https://bitbucket.example.com"
+    },
+    "https://dev.azure.com/a/b.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://dev.azure.com"
+    },
+    "https://user:pw@dev.azure.com/a/b": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://dev.azure.com"
+    },
+    "http://dev.azure.com:8080/a/b.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://dev.azure.com:8080"
+    },
+    "https://dev.azure.com/scm/KEY/slug.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://dev.azure.com"
+    },
+    "https://dev.azure.com/mount/projects/KEY/repos/slug": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://dev.azure.com"
+    },
+    "https://dev.azure.com": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://dev.azure.com"
+    },
+    "ssh://git@dev.azure.com:2222/a/b.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://dev.azure.com"
+    },
+    "git@dev.azure.com:a/b.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://dev.azure.com"
+    },
+    "dev.azure.com:a/b.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://dev.azure.com"
+    },
+    "git://dev.azure.com/a/b": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://dev.azure.com"
+    },
+    "https://ssh.dev.azure.com/a/b.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://ssh.dev.azure.com"
+    },
+    "https://user:pw@ssh.dev.azure.com/a/b": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://ssh.dev.azure.com"
+    },
+    "http://ssh.dev.azure.com:8080/a/b.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://ssh.dev.azure.com:8080"
+    },
+    "https://ssh.dev.azure.com/scm/KEY/slug.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://ssh.dev.azure.com"
+    },
+    "https://ssh.dev.azure.com/mount/projects/KEY/repos/slug": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://ssh.dev.azure.com"
+    },
+    "https://ssh.dev.azure.com": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://ssh.dev.azure.com"
+    },
+    "ssh://git@ssh.dev.azure.com:2222/a/b.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://ssh.dev.azure.com"
+    },
+    "git@ssh.dev.azure.com:a/b.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://ssh.dev.azure.com"
+    },
+    "ssh.dev.azure.com:a/b.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://ssh.dev.azure.com"
+    },
+    "git://ssh.dev.azure.com/a/b": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://ssh.dev.azure.com"
+    },
+    "https://team.visualstudio.com/a/b.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://team.visualstudio.com"
+    },
+    "https://user:pw@team.visualstudio.com/a/b": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://team.visualstudio.com"
+    },
+    "http://team.visualstudio.com:8080/a/b.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://team.visualstudio.com:8080"
+    },
+    "https://team.visualstudio.com/scm/KEY/slug.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://team.visualstudio.com"
+    },
+    "https://team.visualstudio.com/mount/projects/KEY/repos/slug": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://team.visualstudio.com"
+    },
+    "https://team.visualstudio.com": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://team.visualstudio.com"
+    },
+    "ssh://git@team.visualstudio.com:2222/a/b.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://team.visualstudio.com"
+    },
+    "git@team.visualstudio.com:a/b.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://team.visualstudio.com"
+    },
+    "team.visualstudio.com:a/b.git": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://team.visualstudio.com"
+    },
+    "git://team.visualstudio.com/a/b": {
+      "kind": "azure-devops",
+      "name": "Azure DevOps",
+      "baseUrl": "https://team.visualstudio.com"
+    },
+    "https://codeberg.org/a/b.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://codeberg.org"
+    },
+    "https://user:pw@codeberg.org/a/b": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://codeberg.org"
+    },
+    "http://codeberg.org:8080/a/b.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "http://codeberg.org:8080"
+    },
+    "https://codeberg.org/scm/KEY/slug.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://codeberg.org"
+    },
+    "https://codeberg.org/mount/projects/KEY/repos/slug": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://codeberg.org"
+    },
+    "https://codeberg.org": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://codeberg.org"
+    },
+    "ssh://git@codeberg.org:2222/a/b.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://codeberg.org"
+    },
+    "git@codeberg.org:a/b.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://codeberg.org"
+    },
+    "codeberg.org:a/b.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://codeberg.org"
+    },
+    "git://codeberg.org/a/b": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://codeberg.org"
+    },
+    "https://gitea.example.com/a/b.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://gitea.example.com"
+    },
+    "https://user:pw@gitea.example.com/a/b": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://gitea.example.com"
+    },
+    "http://gitea.example.com:8080/a/b.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "http://gitea.example.com:8080"
+    },
+    "https://gitea.example.com/scm/KEY/slug.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://gitea.example.com"
+    },
+    "https://gitea.example.com/mount/projects/KEY/repos/slug": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://gitea.example.com"
+    },
+    "https://gitea.example.com": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://gitea.example.com"
+    },
+    "ssh://git@gitea.example.com:2222/a/b.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://gitea.example.com"
+    },
+    "git@gitea.example.com:a/b.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://gitea.example.com"
+    },
+    "gitea.example.com:a/b.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://gitea.example.com"
+    },
+    "git://gitea.example.com/a/b": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://gitea.example.com"
+    },
+    "https://forgejo.example.com/a/b.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://forgejo.example.com"
+    },
+    "https://user:pw@forgejo.example.com/a/b": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://forgejo.example.com"
+    },
+    "http://forgejo.example.com:8080/a/b.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "http://forgejo.example.com:8080"
+    },
+    "https://forgejo.example.com/scm/KEY/slug.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://forgejo.example.com"
+    },
+    "https://forgejo.example.com/mount/projects/KEY/repos/slug": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://forgejo.example.com"
+    },
+    "https://forgejo.example.com": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://forgejo.example.com"
+    },
+    "ssh://git@forgejo.example.com:2222/a/b.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://forgejo.example.com"
+    },
+    "git@forgejo.example.com:a/b.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://forgejo.example.com"
+    },
+    "forgejo.example.com:a/b.git": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://forgejo.example.com"
+    },
+    "git://forgejo.example.com/a/b": {
+      "kind": "forgejo",
+      "name": "Forgejo",
+      "baseUrl": "https://forgejo.example.com"
+    },
+    "https://git.cafe/a/b.git": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://git.cafe"
+    },
+    "https://user:pw@git.cafe/a/b": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://git.cafe"
+    },
+    "http://git.cafe:8080/a/b.git": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://git.cafe"
+    },
+    "https://git.cafe/scm/KEY/slug.git": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://git.cafe"
+    },
+    "https://git.cafe/mount/projects/KEY/repos/slug": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://git.cafe"
+    },
+    "https://git.cafe": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://git.cafe"
+    },
+    "ssh://git@git.cafe:2222/a/b.git": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://git.cafe"
+    },
+    "git@git.cafe:a/b.git": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://git.cafe"
+    },
+    "git.cafe:a/b.git": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://git.cafe"
+    },
+    "git://git.cafe/a/b": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://git.cafe"
+    },
+    "https://staging.git.cafe/a/b.git": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://staging.git.cafe"
+    },
+    "https://user:pw@staging.git.cafe/a/b": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://staging.git.cafe"
+    },
+    "http://staging.git.cafe:8080/a/b.git": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://staging.git.cafe"
+    },
+    "https://staging.git.cafe/scm/KEY/slug.git": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://staging.git.cafe"
+    },
+    "https://staging.git.cafe/mount/projects/KEY/repos/slug": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://staging.git.cafe"
+    },
+    "https://staging.git.cafe": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://staging.git.cafe"
+    },
+    "ssh://git@staging.git.cafe:2222/a/b.git": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://staging.git.cafe"
+    },
+    "git@staging.git.cafe:a/b.git": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://staging.git.cafe"
+    },
+    "staging.git.cafe:a/b.git": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://staging.git.cafe"
+    },
+    "git://staging.git.cafe/a/b": {
+      "kind": "gitcafe",
+      "name": "GitCafe",
+      "baseUrl": "https://staging.git.cafe"
+    },
+    "https://git.example.com/a/b.git": {
+      "kind": "unknown",
+      "name": "git.example.com",
+      "baseUrl": "https://git.example.com"
+    },
+    "https://user:pw@git.example.com/a/b": {
+      "kind": "unknown",
+      "name": "git.example.com",
+      "baseUrl": "https://git.example.com"
+    },
+    "http://git.example.com:8080/a/b.git": {
+      "kind": "unknown",
+      "name": "git.example.com:8080",
+      "baseUrl": "https://git.example.com:8080"
+    },
+    "https://git.example.com/scm/KEY/slug.git": {
+      "kind": "unknown",
+      "name": "git.example.com",
+      "baseUrl": "https://git.example.com"
+    },
+    "https://git.example.com/mount/projects/KEY/repos/slug": {
+      "kind": "unknown",
+      "name": "git.example.com",
+      "baseUrl": "https://git.example.com"
+    },
+    "https://git.example.com": {
+      "kind": "unknown",
+      "name": "git.example.com",
+      "baseUrl": "https://git.example.com"
+    },
+    "ssh://git@git.example.com:2222/a/b.git": {
+      "kind": "unknown",
+      "name": "git.example.com",
+      "baseUrl": "https://git.example.com"
+    },
+    "git@git.example.com:a/b.git": {
+      "kind": "unknown",
+      "name": "git.example.com",
+      "baseUrl": "https://git.example.com"
+    },
+    "git.example.com:a/b.git": {
+      "kind": "unknown",
+      "name": "git.example.com",
+      "baseUrl": "https://git.example.com"
+    },
+    "git://git.example.com/a/b": {
+      "kind": "unknown",
+      "name": "git.example.com",
+      "baseUrl": "https://git.example.com"
+    },
+    "https://localhost/a/b.git": {
+      "kind": "unknown",
+      "name": "localhost",
+      "baseUrl": "https://localhost"
+    },
+    "https://user:pw@localhost/a/b": {
+      "kind": "unknown",
+      "name": "localhost",
+      "baseUrl": "https://localhost"
+    },
+    "http://localhost:8080/a/b.git": {
+      "kind": "unknown",
+      "name": "localhost:8080",
+      "baseUrl": "https://localhost:8080"
+    },
+    "https://localhost/scm/KEY/slug.git": {
+      "kind": "unknown",
+      "name": "localhost",
+      "baseUrl": "https://localhost"
+    },
+    "https://localhost/mount/projects/KEY/repos/slug": {
+      "kind": "unknown",
+      "name": "localhost",
+      "baseUrl": "https://localhost"
+    },
+    "https://localhost": {
+      "kind": "unknown",
+      "name": "localhost",
+      "baseUrl": "https://localhost"
+    },
+    "ssh://git@localhost:2222/a/b.git": {
+      "kind": "unknown",
+      "name": "localhost",
+      "baseUrl": "https://localhost"
+    },
+    "git@localhost:a/b.git": {
+      "kind": "unknown",
+      "name": "localhost",
+      "baseUrl": "https://localhost"
+    },
+    "localhost:a/b.git": {
+      "kind": "unknown",
+      "name": "localhost",
+      "baseUrl": "https://localhost"
+    },
+    "git://localhost/a/b": {
+      "kind": "unknown",
+      "name": "localhost",
+      "baseUrl": "https://localhost"
+    },
+    "https://source.tanstack.com/a/b.git": {
+      "kind": "tanstack-source",
+      "name": "TanStack Source",
+      "baseUrl": "https://source.tanstack.com"
+    },
+    "https://user:pw@source.tanstack.com/a/b": {
+      "kind": "tanstack-source",
+      "name": "TanStack Source",
+      "baseUrl": "https://source.tanstack.com"
+    },
+    "http://source.tanstack.com:8080/a/b.git": {
+      "kind": "tanstack-source",
+      "name": "TanStack Source",
+      "baseUrl": "https://source.tanstack.com"
+    },
+    "https://source.tanstack.com/scm/KEY/slug.git": {
+      "kind": "tanstack-source",
+      "name": "TanStack Source",
+      "baseUrl": "https://source.tanstack.com"
+    },
+    "https://source.tanstack.com/mount/projects/KEY/repos/slug": {
+      "kind": "tanstack-source",
+      "name": "TanStack Source",
+      "baseUrl": "https://source.tanstack.com"
+    },
+    "https://source.tanstack.com": {
+      "kind": "tanstack-source",
+      "name": "TanStack Source",
+      "baseUrl": "https://source.tanstack.com"
+    },
+    "ssh://git@source.tanstack.com:2222/a/b.git": {
+      "kind": "tanstack-source",
+      "name": "TanStack Source",
+      "baseUrl": "https://source.tanstack.com"
+    },
+    "git@source.tanstack.com:a/b.git": {
+      "kind": "tanstack-source",
+      "name": "TanStack Source",
+      "baseUrl": "https://source.tanstack.com"
+    },
+    "source.tanstack.com:a/b.git": {
+      "kind": "tanstack-source",
+      "name": "TanStack Source",
+      "baseUrl": "https://source.tanstack.com"
+    },
+    "git://source.tanstack.com/a/b": {
+      "kind": "tanstack-source",
+      "name": "TanStack Source",
+      "baseUrl": "https://source.tanstack.com"
+    },
+    "https://origin.cursor.com/a/b.git": {
+      "kind": "cursor-origin",
+      "name": "Cursor Origin",
+      "baseUrl": "https://cursor.com/codebase"
+    },
+    "https://user:pw@origin.cursor.com/a/b": {
+      "kind": "cursor-origin",
+      "name": "Cursor Origin",
+      "baseUrl": "https://cursor.com/codebase"
+    },
+    "http://origin.cursor.com:8080/a/b.git": {
+      "kind": "cursor-origin",
+      "name": "Cursor Origin",
+      "baseUrl": "https://cursor.com/codebase"
+    },
+    "https://origin.cursor.com/scm/KEY/slug.git": {
+      "kind": "cursor-origin",
+      "name": "Cursor Origin",
+      "baseUrl": "https://cursor.com/codebase"
+    },
+    "https://origin.cursor.com/mount/projects/KEY/repos/slug": {
+      "kind": "cursor-origin",
+      "name": "Cursor Origin",
+      "baseUrl": "https://cursor.com/codebase"
+    },
+    "https://origin.cursor.com": {
+      "kind": "cursor-origin",
+      "name": "Cursor Origin",
+      "baseUrl": "https://cursor.com/codebase"
+    },
+    "ssh://git@origin.cursor.com:2222/a/b.git": {
+      "kind": "cursor-origin",
+      "name": "Cursor Origin",
+      "baseUrl": "https://cursor.com/codebase"
+    },
+    "git@origin.cursor.com:a/b.git": {
+      "kind": "cursor-origin",
+      "name": "Cursor Origin",
+      "baseUrl": "https://cursor.com/codebase"
+    },
+    "origin.cursor.com:a/b.git": {
+      "kind": "cursor-origin",
+      "name": "Cursor Origin",
+      "baseUrl": "https://cursor.com/codebase"
+    },
+    "git://origin.cursor.com/a/b": {
+      "kind": "cursor-origin",
+      "name": "Cursor Origin",
+      "baseUrl": "https://cursor.com/codebase"
+    },
+    "https://notgithub.com/a/b.git": {
+      "kind": "unknown",
+      "name": "notgithub.com",
+      "baseUrl": "https://notgithub.com"
+    },
+    "https://user:pw@notgithub.com/a/b": {
+      "kind": "unknown",
+      "name": "notgithub.com",
+      "baseUrl": "https://notgithub.com"
+    },
+    "http://notgithub.com:8080/a/b.git": {
+      "kind": "unknown",
+      "name": "notgithub.com:8080",
+      "baseUrl": "https://notgithub.com:8080"
+    },
+    "https://notgithub.com/scm/KEY/slug.git": {
+      "kind": "unknown",
+      "name": "notgithub.com",
+      "baseUrl": "https://notgithub.com"
+    },
+    "https://notgithub.com/mount/projects/KEY/repos/slug": {
+      "kind": "unknown",
+      "name": "notgithub.com",
+      "baseUrl": "https://notgithub.com"
+    },
+    "https://notgithub.com": {
+      "kind": "unknown",
+      "name": "notgithub.com",
+      "baseUrl": "https://notgithub.com"
+    },
+    "ssh://git@notgithub.com:2222/a/b.git": {
+      "kind": "unknown",
+      "name": "notgithub.com",
+      "baseUrl": "https://notgithub.com"
+    },
+    "git@notgithub.com:a/b.git": {
+      "kind": "unknown",
+      "name": "notgithub.com",
+      "baseUrl": "https://notgithub.com"
+    },
+    "notgithub.com:a/b.git": {
+      "kind": "unknown",
+      "name": "notgithub.com",
+      "baseUrl": "https://notgithub.com"
+    },
+    "git://notgithub.com/a/b": {
+      "kind": "unknown",
+      "name": "notgithub.com",
+      "baseUrl": "https://notgithub.com"
+    },
+    "https://github.com.example.com/a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.com.example.com"
+    },
+    "https://user:pw@github.com.example.com/a/b": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.com.example.com"
+    },
+    "http://github.com.example.com:8080/a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.com.example.com:8080"
+    },
+    "https://github.com.example.com/scm/KEY/slug.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.com.example.com"
+    },
+    "https://github.com.example.com/mount/projects/KEY/repos/slug": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.com.example.com"
+    },
+    "https://github.com.example.com": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.com.example.com"
+    },
+    "ssh://git@github.com.example.com:2222/a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.com.example.com"
+    },
+    "git@github.com.example.com:a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.com.example.com"
+    },
+    "github.com.example.com:a/b.git": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.com.example.com"
+    },
+    "git://github.com.example.com/a/b": {
+      "kind": "github",
+      "name": "GitHub Self-Hosted",
+      "baseUrl": "https://github.com.example.com"
+    },
+    "https://10.0.0.1/a/b.git": {
+      "kind": "unknown",
+      "name": "10.0.0.1",
+      "baseUrl": "https://10.0.0.1"
+    },
+    "https://user:pw@10.0.0.1/a/b": {
+      "kind": "unknown",
+      "name": "10.0.0.1",
+      "baseUrl": "https://10.0.0.1"
+    },
+    "http://10.0.0.1:8080/a/b.git": {
+      "kind": "unknown",
+      "name": "10.0.0.1:8080",
+      "baseUrl": "https://10.0.0.1:8080"
+    },
+    "https://10.0.0.1/scm/KEY/slug.git": {
+      "kind": "unknown",
+      "name": "10.0.0.1",
+      "baseUrl": "https://10.0.0.1"
+    },
+    "https://10.0.0.1/mount/projects/KEY/repos/slug": {
+      "kind": "unknown",
+      "name": "10.0.0.1",
+      "baseUrl": "https://10.0.0.1"
+    },
+    "https://10.0.0.1": {
+      "kind": "unknown",
+      "name": "10.0.0.1",
+      "baseUrl": "https://10.0.0.1"
+    },
+    "ssh://git@10.0.0.1:2222/a/b.git": {
+      "kind": "unknown",
+      "name": "10.0.0.1",
+      "baseUrl": "https://10.0.0.1"
+    },
+    "git@10.0.0.1:a/b.git": {
+      "kind": "unknown",
+      "name": "10.0.0.1",
+      "baseUrl": "https://10.0.0.1"
+    },
+    "10.0.0.1:a/b.git": {
+      "kind": "unknown",
+      "name": "10.0.0.1",
+      "baseUrl": "https://10.0.0.1"
+    },
+    "git://10.0.0.1/a/b": {
+      "kind": "unknown",
+      "name": "10.0.0.1",
+      "baseUrl": "https://10.0.0.1"
+    },
+    "https://[::1]/a/b.git": {
+      "kind": "unknown",
+      "name": "[::1]",
+      "baseUrl": "https://[::1]"
+    },
+    "https://user:pw@[::1]/a/b": {
+      "kind": "unknown",
+      "name": "[::1]",
+      "baseUrl": "https://[::1]"
+    },
+    "http://[::1]:8080/a/b.git": {
+      "kind": "unknown",
+      "name": "[::1]:8080",
+      "baseUrl": "https://[::1]:8080"
+    },
+    "https://[::1]/scm/KEY/slug.git": {
+      "kind": "unknown",
+      "name": "[::1]",
+      "baseUrl": "https://[::1]"
+    },
+    "https://[::1]/mount/projects/KEY/repos/slug": {
+      "kind": "unknown",
+      "name": "[::1]",
+      "baseUrl": "https://[::1]"
+    },
+    "https://[::1]": {
+      "kind": "unknown",
+      "name": "[::1]",
+      "baseUrl": "https://[::1]"
+    },
+    "ssh://git@[::1]:2222/a/b.git": {
+      "kind": "unknown",
+      "name": "[::1]",
+      "baseUrl": "https://[::1]"
+    },
+    "git@[::1]:a/b.git": null,
+    "[::1]:a/b.git": null,
+    "git://[::1]/a/b": {
+      "kind": "unknown",
+      "name": "[::1]",
+      "baseUrl": "https://[::1]"
+    },
+    "/srv/git/a.git": null,
+    "../a.git": null,
+    "file:///srv/a.git": null,
+    "C:\\repo": null,
+    "C:/repo": null,
+    "a::b": null,
+    "git@host::x": {
+      "kind": "unknown",
+      "name": "host",
+      "baseUrl": "https://host"
+    },
+    "-a@b:c": null,
+    "git@[::1]:a/b": null,
+    "git@github.com:/a/b": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "git@github.com:": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "@github.com:a/b": null,
+    "https://": null,
+    "github.com/a/b": null,
+    "user@name@github.com:a/b": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "git@github.com:22:a/b": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "ssh://github.com": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "https://github.com:443/a/b": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "": null,
+    " git@github.com:a/b ": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    },
+    "git@github.com:a b/c d": {
+      "kind": "github",
+      "name": "GitHub",
+      "baseUrl": "https://github.com"
+    }
+  },
+  "iconSources": [
+    {
+      "source": "<link rel=\"icon\" href=\"/a.svg\">",
+      "html": true,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "<link rel=\"icon\" href=\"/a.svg\">",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "<link rel=icon href=/a.svg>",
+      "html": true,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "<link rel=icon href=/a.svg>",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "<link rel=icon href=/a.svg/>",
+      "html": true,
+      "hrefs": ["/a.svg/"]
+    },
+    {
+      "source": "<link rel=icon href=/a.svg/>",
+      "html": false,
+      "hrefs": ["/a.svg/"]
+    },
+    {
+      "source": "<link rel='shortcut icon' href='a b.svg'>",
+      "html": true,
+      "hrefs": ["a b.svg"]
+    },
+    {
+      "source": "<link rel='shortcut icon' href='a b.svg'>",
+      "html": false,
+      "hrefs": ["a b.svg"]
+    },
+    {
+      "source": "<link rel=\"iconic\" href=\"/a.svg\">",
+      "html": true,
+      "hrefs": []
+    },
+    {
+      "source": "<link rel=\"iconic\" href=\"/a.svg\">",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "<link rel=\"mask-icon\" href=\"/a.svg\">",
+      "html": true,
+      "hrefs": []
+    },
+    {
+      "source": "<link rel=\"mask-icon\" href=\"/a.svg\">",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "<link REL=\"ICON\" HREF=\"/A.svg?v=1#x\">",
+      "html": true,
+      "hrefs": ["/A.svg"]
+    },
+    {
+      "source": "<link REL=\"ICON\" HREF=\"/A.svg?v=1#x\">",
+      "html": false,
+      "hrefs": ["/A.svg"]
+    },
+    {
+      "source": "<link href=\"/a.svg\" rel=\"apple icon\">",
+      "html": true,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "<link href=\"/a.svg\" rel=\"apple icon\">",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "<link rel=\"stylesheet\" rel=\"icon\" href=\"/a.svg\">",
+      "html": true,
+      "hrefs": []
+    },
+    {
+      "source": "<link rel=\"stylesheet\" rel=\"icon\" href=\"/a.svg\">",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "<link rel=\"icon\" href=\"?v=1\">",
+      "html": true,
+      "hrefs": []
+    },
+    {
+      "source": "<link rel=\"icon\" href=\"?v=1\">",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "<link rel=\"icon\" href=\"\">",
+      "html": true,
+      "hrefs": []
+    },
+    {
+      "source": "<link rel=\"icon\" href=\"\">",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "<link rel=\"icon\">",
+      "html": true,
+      "hrefs": []
+    },
+    {
+      "source": "<link rel=\"icon\">",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "<link data-x=\"a>b\" rel=\"icon\" href=\"/a.svg\">",
+      "html": true,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "<link data-x=\"a>b\" rel=\"icon\" href=\"/a.svg\">",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "<link rel=\"icon\" title=\"x href=\"/a.svg\">",
+      "html": true,
+      "hrefs": []
+    },
+    {
+      "source": "<link rel=\"icon\" title=\"x href=\"/a.svg\">",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "<link rel = icon href = {logo}>",
+      "html": true,
+      "hrefs": []
+    },
+    {
+      "source": "<link rel = icon href = {logo}>",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "<link rel=\"icon\" href=\"{logo}\">",
+      "html": true,
+      "hrefs": ["{logo}"]
+    },
+    {
+      "source": "<link rel=\"icon\" href=\"{logo}\">",
+      "html": false,
+      "hrefs": ["{logo}"]
+    },
+    {
+      "source": "<link rel=\"&#105;con\" href=\"/a&amp;b&sol;c&#x2f;d&#47e&copy&copy=1&copyx&notin;&bogus;&#0;&#128;&#x110000;\">",
+      "html": true,
+      "hrefs": ["/a&b/c/d/e©&copy=1&copyx∉&bogus;�€�"]
+    },
+    {
+      "source": "<link rel=\"&#105;con\" href=\"/a&amp;b&sol;c&#x2f;d&#47e&copy&copy=1&copyx&notin;&bogus;&#0;&#128;&#x110000;\">",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "<linkrel='icon' href='/a.svg'>",
+      "html": true,
+      "hrefs": []
+    },
+    {
+      "source": "<linkrel='icon' href='/a.svg'>",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "<link\nrel='icon'\n\thref='/a.svg'\n/>",
+      "html": true,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "<link\nrel='icon'\n\thref='/a.svg'\n/>",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "<link rel='icon' <link rel='icon' href='/b.svg'>",
+      "html": true,
+      "hrefs": ["/b.svg"]
+    },
+    {
+      "source": "<link rel='icon' <link rel='icon' href='/b.svg'>",
+      "html": false,
+      "hrefs": ["/b.svg"]
+    },
+    {
+      "source": "<link rel='icon' href='/unclosed.svg>",
+      "html": true,
+      "hrefs": ["'/unclosed.svg"]
+    },
+    {
+      "source": "<link rel='icon' href='/unclosed.svg>",
+      "html": false,
+      "hrefs": ["'/unclosed.svg"]
+    },
+    {
+      "source": "<!-- <link rel='icon' href='/no.svg'> --><link rel='icon' href='/yes.svg'>",
+      "html": true,
+      "hrefs": ["/yes.svg"]
+    },
+    {
+      "source": "<!-- <link rel='icon' href='/no.svg'> --><link rel='icon' href='/yes.svg'>",
+      "html": false,
+      "hrefs": ["/yes.svg"]
+    },
+    {
+      "source": "<!--><link rel='icon' href='/yes.svg'>",
+      "html": true,
+      "hrefs": ["/yes.svg"]
+    },
+    {
+      "source": "<!--><link rel='icon' href='/yes.svg'>",
+      "html": false,
+      "hrefs": ["/yes.svg"]
+    },
+    {
+      "source": "<!---><link rel='icon' href='/yes.svg'>",
+      "html": true,
+      "hrefs": ["/yes.svg"]
+    },
+    {
+      "source": "<!---><link rel='icon' href='/yes.svg'>",
+      "html": false,
+      "hrefs": ["/yes.svg"]
+    },
+    {
+      "source": "<!-- a --!><link rel='icon' href='/yes.svg'>",
+      "html": true,
+      "hrefs": ["/yes.svg"]
+    },
+    {
+      "source": "<!-- a --!><link rel='icon' href='/yes.svg'>",
+      "html": false,
+      "hrefs": ["/yes.svg"]
+    },
+    {
+      "source": "<!-- open <link rel='icon' href='/no.svg'>",
+      "html": true,
+      "hrefs": []
+    },
+    {
+      "source": "<!-- open <link rel='icon' href='/no.svg'>",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "<Link rel=\"icon\" href=\"/component.svg\" />",
+      "html": true,
+      "hrefs": ["/component.svg"]
+    },
+    {
+      "source": "<Link rel=\"icon\" href=\"/component.svg\" />",
+      "html": false,
+      "hrefs": ["/component.svg"]
+    },
+    {
+      "source": "<link rel=\"icon\" href={`/x.svg`} />",
+      "html": true,
+      "hrefs": []
+    },
+    {
+      "source": "<link rel=\"icon\" href={`/x.svg`} />",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "{ rel: \"icon\", href: \"/a.svg\" }",
+      "html": true,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "{ rel: \"icon\", href: \"/a.svg\" }",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "{ 'rel': 'shortcut icon', 'href': '/a.svg' }",
+      "html": true,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "{ 'rel': 'shortcut icon', 'href': '/a.svg' }",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "{ href: \"/a.svg\", rel: \"icon\" }, { rel: \"icon\", href: \"/b.svg\" }",
+      "html": true,
+      "hrefs": ["/a.svg", "/b.svg"]
+    },
+    {
+      "source": "{ href: \"/a.svg\", rel: \"icon\" }, { rel: \"icon\", href: \"/b.svg\" }",
+      "html": false,
+      "hrefs": ["/a.svg", "/b.svg"]
+    },
+    {
+      "source": "{ rel: \"iconic\", href: \"/a.svg\" }",
+      "html": true,
+      "hrefs": []
+    },
+    {
+      "source": "{ rel: \"iconic\", href: \"/a.svg\" }",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "{ xrel: \"icon\", href: \"/a.svg\" }",
+      "html": true,
+      "hrefs": []
+    },
+    {
+      "source": "{ xrel: \"icon\", href: \"/a.svg\" }",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "{ rel: \"icon\", xhref: \"/a.svg\" }",
+      "html": true,
+      "hrefs": []
+    },
+    {
+      "source": "{ rel: \"icon\", xhref: \"/a.svg\" }",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "{ rel: \"icon\", href: \"/a\\\"b\\c.svg?v=1\" }",
+      "html": true,
+      "hrefs": ["/a\"b\\c.svg"]
+    },
+    {
+      "source": "{ rel: \"icon\", href: \"/a\\\"b\\c.svg?v=1\" }",
+      "html": false,
+      "hrefs": ["/a\"b\\c.svg"]
+    },
+    {
+      "source": "{ rel: \"icon\", href: '/it\\'s.svg' }",
+      "html": true,
+      "hrefs": ["/it's.svg"]
+    },
+    {
+      "source": "{ rel: \"icon\", href: '/it\\'s.svg' }",
+      "html": false,
+      "hrefs": ["/it's.svg"]
+    },
+    {
+      "source": "{/* x */rel: \"icon\",/* y */href: \"/a.svg\" }",
+      "html": true,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "{/* x */rel: \"icon\",/* y */href: \"/a.svg\" }",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "// { rel: \"icon\", href: \"/no.svg\" }\n{ rel: \"icon\", href: \"/yes.svg\" }",
+      "html": true,
+      "hrefs": ["/no.svg", "/yes.svg"]
+    },
+    {
+      "source": "// { rel: \"icon\", href: \"/no.svg\" }\n{ rel: \"icon\", href: \"/yes.svg\" }",
+      "html": false,
+      "hrefs": ["/yes.svg"]
+    },
+    {
+      "source": "/* { rel: \"icon\", href: \"/no.svg\" } */",
+      "html": true,
+      "hrefs": ["/no.svg"]
+    },
+    {
+      "source": "/* { rel: \"icon\", href: \"/no.svg\" } */",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "const u = \"http://x\"; const v = { rel: \"icon\", href: \"/a.svg\" };",
+      "html": true,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "const u = \"http://x\"; const v = { rel: \"icon\", href: \"/a.svg\" };",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "const r = /[/*]/; const v = { rel: \"icon\", href: \"/a.svg\" }; // */",
+      "html": true,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "const r = /[/*]/; const v = { rel: \"icon\", href: \"/a.svg\" }; // */",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "if (x) /\\/*/.test(y); const v = { rel: \"icon\", href: \"/a.svg\" };",
+      "html": true,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "if (x) /\\/*/.test(y); const v = { rel: \"icon\", href: \"/a.svg\" };",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "a / b; // c\nconst v = { rel: \"icon\", href: \"/a.svg\" };",
+      "html": true,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "a / b; // c\nconst v = { rel: \"icon\", href: \"/a.svg\" };",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "x = a++ / 2 /* { rel: \"icon\", href: \"/no.svg\" } */;",
+      "html": true,
+      "hrefs": ["/no.svg"]
+    },
+    {
+      "source": "x = a++ / 2 /* { rel: \"icon\", href: \"/no.svg\" } */;",
+      "html": false,
+      "hrefs": ["/no.svg"]
+    },
+    {
+      "source": "const t = `// ${a /* ` */} /* `; const v = { rel: 'icon', href: '/a.svg' };",
+      "html": true,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "const t = `// ${a /* ` */} /* `; const v = { rel: 'icon', href: '/a.svg' };",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "return <p>// text {/* { rel: \"icon\", href: \"/no.svg\" } */} <link rel=\"icon\" href=\"/a.svg\" /></p>;",
+      "html": true,
+      "hrefs": ["/a.svg", "/no.svg"]
+    },
+    {
+      "source": "return <p>// text {/* { rel: \"icon\", href: \"/no.svg\" } */} <link rel=\"icon\" href=\"/a.svg\" /></p>;",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "return <><a href=\"//x\">/* text</a><link rel=\"icon\" href=\"/a.svg\"/></>;",
+      "html": true,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "return <><a href=\"//x\">/* text</a><link rel=\"icon\" href=\"/a.svg\"/></>;",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "const f = <T,>(x: T) => x; // <link rel=\"icon\" href=\"/no.svg\">",
+      "html": true,
+      "hrefs": ["/no.svg"]
+    },
+    {
+      "source": "const f = <T,>(x: T) => x; // <link rel=\"icon\" href=\"/no.svg\">",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "const f = <T extends object>(x: T) => x; // <link rel=\"icon\" href=\"/no.svg\">",
+      "html": true,
+      "hrefs": ["/no.svg"]
+    },
+    {
+      "source": "const f = <T extends object>(x: T) => x; // <link rel=\"icon\" href=\"/no.svg\">",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "const x = a < b; // <link rel=\"icon\" href=\"/no.svg\">",
+      "html": true,
+      "hrefs": ["/no.svg"]
+    },
+    {
+      "source": "const x = a < b; // <link rel=\"icon\" href=\"/no.svg\">",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "const s = \"unclosed\n// <link rel=icon href=/no.svg>\n<link rel=\"icon\" href=\"/a.svg\">",
+      "html": true,
+      "hrefs": ["/no.svg", "/a.svg"]
+    },
+    {
+      "source": "const s = \"unclosed\n// <link rel=icon href=/no.svg>\n<link rel=\"icon\" href=\"/a.svg\">",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "yield /* c */ <link rel=\"icon\" href=\"/a.svg\" />",
+      "html": true,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "yield /* c */ <link rel=\"icon\" href=\"/a.svg\" />",
+      "html": false,
+      "hrefs": ["/a.svg"]
+    },
+    {
+      "source": "obj.return / 2 // <link rel=\"icon\" href=\"/no.svg\">",
+      "html": true,
+      "hrefs": ["/no.svg"]
+    },
+    {
+      "source": "obj.return / 2 // <link rel=\"icon\" href=\"/no.svg\">",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "/* never closed { rel: 'icon', href: '/no.svg' }",
+      "html": true,
+      "hrefs": ["/no.svg"]
+    },
+    {
+      "source": "/* never closed { rel: 'icon', href: '/no.svg' }",
+      "html": false,
+      "hrefs": []
+    },
+    {
+      "source": "rel: \"icon\", href: \"/top.svg\"",
+      "html": true,
+      "hrefs": ["/top.svg"]
+    },
+    {
+      "source": "rel: \"icon\", href: \"/top.svg\"",
+      "html": false,
+      "hrefs": ["/top.svg"]
+    },
+    {
+      "source": "{ rel: \"icon\"\n, href\t:\n\"/spaced.svg\" }",
+      "html": true,
+      "hrefs": ["/spaced.svg"]
+    },
+    {
+      "source": "{ rel: \"icon\"\n, href\t:\n\"/spaced.svg\" }",
+      "html": false,
+      "hrefs": ["/spaced.svg"]
+    }
+  ],
+  "verificationCodes": {
+    "": "-",
+    "short": "E3AD-F",
+    "AZaz09-_": "2TUM-NXYZ",
+    "fixture+/key": "Z4KF-GDY2"
+  },
+  "sortedNames": [
+    "_z",
+    "-y",
+    ".x",
+    "#x",
+    "~x",
+    "10",
+    "9",
+    "a",
+    "A",
+    "a b",
+    "a_b",
+    "a-b",
+    "a.b",
+    "a/b",
+    "ab",
+    "b",
+    "B",
+    "e",
+    "é",
+    "f",
+    "new\nname",
+    "new name",
+    "new/",
+    "package.json",
+    "packages/a",
+    "README.md",
+    "readme.txt",
+    "src.rs",
+    "src/a.rs",
+    "src/A.rs",
+    "Src/b.rs",
+    "x~",
+    "xe",
+    "xé",
+    "xf"
+  ],
+  "binaryNames": {
+    "a.PNG": true,
+    "a.png.txt": false,
+    "png": false,
+    "a.svg": false,
+    "a.db": false,
+    "a.webm-audio": true,
+    ".zip": true,
+    "d.zip/a": false,
+    "é.pdf": true
+  }
+}

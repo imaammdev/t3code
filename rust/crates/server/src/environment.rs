@@ -54,6 +54,11 @@ impl Environment {
         &self.state_dir
     }
 
+    /// The folder the server was started in.
+    pub fn cwd(&self) -> &Path {
+        &self.cwd
+    }
+
     /// The public descriptor, also served without sign-in so a client can
     /// tell which environment it reached.
     pub fn descriptor(&self) -> Value {

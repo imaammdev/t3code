@@ -17,11 +17,26 @@ const env = await import(
   NodeURL.pathToFileURL(NodePath.join(repo, "packages/contracts/src/environment.ts")).href
 );
 const probes = JSON.parse(NodeFS.readFileSync(capture, "utf8")).probes;
-const value = (name) => probes.find((p) => p.name === name).transcript[1].frame.exit.value;
-for (const tag of ["server.getConfig", "server.getSettings", "server.probe"]) {
-  const decoded = Schema.decodeUnknownSync(WsRpcGroup.requests.get(tag).successSchema)(value(tag));
-  console.log(tag, "decodes; keys:", Object.keys(decoded).length);
+
+const decodeAs = (schema, value) => {
+  const decode = Schema.decodeUnknownSync(Schema.toCodecJson(schema));
+  return decode(value);
+};
+const decodedCalls = {};
+for (const probe of probes) {
+  const sent = probe.transcript?.[0]?.frame;
+  const rpc = WsRpcGroup.requests.get(sent?.tag);
+  const exit = probe.transcript?.find((entry) => entry.frame?._tag === "Exit")?.frame.exit;
+  if (rpc === undefined || exit === undefined) continue;
+  if (exit._tag === "Success") decodeAs(rpc.successSchema, exit.value);
+  const failures = (exit.cause ?? []).filter((reason) => reason._tag === "Fail");
+  for (const { error } of failures) decodeAs(rpc.errorSchema, error);
+  const counts = (decodedCalls[sent.tag] ??= { answers: 0, errors: 0, defects: 0 });
+  if (exit._tag === "Success") counts.answers += 1;
+  else if (failures.length > 0) counts.errors += 1;
+  else counts.defects += 1;
 }
+console.log("unary calls that decode:", decodedCalls);
 const descriptor = probes.find((p) => p.name === "descriptor").body;
 const d = Schema.decodeUnknownSync(env.ExecutionEnvironmentDescriptor)(descriptor);
 console.log("descriptor decodes; capabilities:", JSON.stringify(d.capabilities));

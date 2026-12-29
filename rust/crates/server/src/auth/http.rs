@@ -25,7 +25,7 @@ use super::{now_millis, to_iso};
 const SESSION_COOKIE_NAME: &str = "t3_session";
 const MCP_CLIENT_SUBJECT: &str = "mcp-client";
 const DESKTOP_RENDERER_ORIGINS: [&str; 2] = ["t3code://app", "t3code-dev://app"];
-const DATABASE_FILE: &str = "statev2.sqlite";
+pub(crate) const DATABASE_FILE: &str = "statev2.sqlite";
 
 /// Scopes that predate fine-grained permissions. Old clients read only these.
 const LEGACY_SCOPES: [&str; 8] = [

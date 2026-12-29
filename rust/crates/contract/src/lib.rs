@@ -20,6 +20,11 @@ pub const KEYBINDINGS_JSON: &str = include_str!("../schema/keybindings.json");
 /// Digests, shell field order and shortening rules, and T3 tool names, for the
 /// streams a client opens first.
 pub const STARTUP_JSON: &str = include_str!("../schema/startup.json");
+/// Payload schemas, icon lookup rules, sign-in SQL and file kinds, for the other
+/// calls a client makes while it starts.
+pub const STARTUP_CALLS_JSON: &str = include_str!("../schema/startup-calls.json");
+/// Inputs with the original's own answers to them, for tests.
+pub const STARTUP_CASES_JSON: &str = include_str!("../schema/startup-cases.json");
 /// The SQL the original reads thread and project shells with, and what each
 /// `?` stands for.
 pub const SHELL_QUERIES_JSON: &str = include_str!("../schema/shell-queries.json");

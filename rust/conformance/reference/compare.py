@@ -2,18 +2,19 @@
 
     python3 compare.py captures/original.json captures/rust.json
 
-Values that differ on every run (trace ids, expiry times, tickets) are ignored.
+Values that differ on every run (trace ids, expiry times, tickets) are ignored. An icon's signed address holds its expiry,
+so record both servers within the same half hour.
 --verbose prints each differing field. Exits non-zero when a probe named in --require differs or is missing.
 """
 import json
 import sys
 
-VOLATILE = {"traceId", "expiresAt", "ticket", "serverTime"}
+VOLATILE = {"traceId", "expiresAt", "ticket", "serverTime", "readAt", "managerId", "at", "lastConnectedAt"}
 
 
 def normalize(value):
     if isinstance(value, dict):
-        return {k: "<volatile>" if k in VOLATILE else normalize(v) for k, v in value.items()}
+        return {k: "<volatile>" if k in VOLATILE and v is not None else normalize(v) for k, v in value.items()}
     if isinstance(value, list):
         return [normalize(v) for v in value]
     return value
@@ -24,6 +25,9 @@ def key(probe):
         return [normalize(probe["items"]), normalize(probe["exit"])]
     if "status" in probe:
         headers = probe["headers"]
+        if probe["name"].startswith("icon served"):
+            kept = {name: headers[name] for name in sorted(headers) if name != "connection"}
+            return [probe["status"], kept, probe["body"]]
         return [probe["status"], headers.get("content-type"), headers.get("cache-control"), normalize(probe["body"])]
     return normalize(probe["transcript"])
 

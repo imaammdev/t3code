@@ -16,12 +16,18 @@ use wire_rpc::{Call, Failure, Router, StreamItem, UnaryResult};
 
 pub use methods::{LEGACY_SCOPE_PARENTS, METHODS};
 
-use crate::auth::http::Session;
-use crate::auth::{now_millis, to_iso};
+use crate::assets::Assets;
+use crate::auth::http::{Auth, Session};
+use crate::auth::{access, now_millis, to_iso};
 use crate::config_stream;
+use crate::contract_data::check_payload;
 use crate::environment::Environment;
+use crate::lifecycle::Lifecycle;
+use crate::project_file;
 use crate::settings::{Settings, SettingsClient};
 use crate::shell::{self, ShellStore};
+use crate::trace_diagnostics;
+use crate::vcs;
 
 /// Who is calling: the signed-in session, and what its client can decode.
 #[derive(Clone)]
@@ -173,14 +179,66 @@ impl Default for Methods {
     }
 }
 
-/// Every method ported so far.
-pub fn router(environment: Arc<Environment>, shell: Arc<ShellStore>) -> Router<Caller> {
-    ported(environment, shell).build()
+/// What the methods read from.
+#[derive(Clone)]
+pub struct Services {
+    pub auth: Arc<Auth>,
+    pub environment: Arc<Environment>,
+    pub shell: Arc<ShellStore>,
+    pub assets: Arc<Assets>,
+    pub lifecycle: Arc<Lifecycle>,
 }
 
-fn ported(environment: Arc<Environment>, shell: Arc<ShellStore>) -> Methods {
+/// Every method ported so far.
+pub fn router(services: Services) -> Router<Caller> {
+    ported(services).build()
+}
+
+/// Runs a handler that waits on the disk where that holds up nothing else.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
+) -> Result<T, Failure> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|panic| Err(Failure::Die(panic.to_string().into())))
+}
+
+/// Sends what is known when a client subscribes, then stays open without
+/// another item: nothing here notices later changes yet.
+fn opening(
+    read: impl Future<Output = Result<Vec<Value>, Failure>> + Send + 'static,
+) -> impl Stream<Item = StreamItem> + Send {
+    futures::stream::once(read).flat_map(|read| match read {
+        Ok(items) => futures::stream::iter(items.into_iter().map(Ok))
+            .chain(futures::stream::pending())
+            .left_stream(),
+        Err(failure) => futures::stream::iter([Err(failure)]).right_stream(),
+    })
+}
+
+fn access_snapshot(auth: &Auth, session: &Session) -> Result<Vec<Value>, Failure> {
+    access::snapshot(&auth.sessions, &session.session_id, now_millis())
+        .map(|item| vec![item])
+        .map_err(|(message, error)| {
+            eprintln!("{message} {error}");
+            Failure::Fail(json!({ "_tag": "AuthAccessStreamError", "message": message }))
+        })
+}
+
+fn ported(services: Services) -> Methods {
+    let Services {
+        auth,
+        environment,
+        shell,
+        assets,
+        lifecycle,
+    } = services;
     let for_settings = environment.clone();
     let for_stream = environment.clone();
+    let for_files = environment.clone();
+    let for_traces = environment.clone();
+    let for_vcs = environment.clone();
+    let terminal_manager_id = uuid::Uuid::new_v4().to_string();
     Methods::new()
         .unary("server.probe", |_caller, _call| async {
             Ok(json!({ "serverTime": to_iso(now_millis()) }))
@@ -206,6 +264,58 @@ fn ported(environment: Arc<Environment>, shell: Arc<ShellStore>) -> Methods {
         })
         .stream("orchestration.subscribeShell", move |_caller, call| {
             shell::subscribe(shell.clone(), call.payload)
+        })
+        // Tells the original which clients to hold provider work for. There is
+        // no provider here to hold.
+        .unary("server.reportClientActivity", |_caller, call| async move {
+            check_payload("server.reportClientActivity", &call.payload)?;
+            Ok(Value::Null)
+        })
+        // Limits are per running provider, and none runs here.
+        .unary(
+            "server.getProviderRuntimeModeLimits",
+            |_caller, call| async move {
+                check_payload("server.getProviderRuntimeModeLimits", &call.payload)?;
+                Ok(json!({ "limits": [] }))
+            },
+        )
+        .unary("server.getTraceDiagnostics", move |_caller, _call| {
+            let environment = for_traces.clone();
+            blocking(move || Ok(trace_diagnostics::read(environment.state_dir())))
+        })
+        .unary("projects.readFile", move |_caller, call| {
+            let environment = for_files.clone();
+            blocking(move || project_file::read(environment.state_dir(), &call.payload))
+        })
+        .unary("assets.createUrl", move |_caller, call| {
+            let assets = assets.clone();
+            blocking(move || assets.create_url(&call.payload))
+        })
+        .stream("subscribeServerLifecycle", move |_caller, _call| {
+            opening(std::future::ready(Ok(lifecycle.events())))
+        })
+        .stream("subscribeAuthAccess", move |caller, _call| {
+            let auth = auth.clone();
+            opening(blocking(move || access_snapshot(&auth, &caller.session)))
+        })
+        // This server starts no terminals and clones no projects yet, so both
+        // lists are empty.
+        .stream("subscribeTerminalMetadata", move |_caller, _call| {
+            let snapshot = json!({
+                "type": "snapshot",
+                "terminals": [],
+                "managerId": terminal_manager_id,
+            });
+            opening(std::future::ready(Ok(vec![snapshot])))
+        })
+        .stream("subscribeProjectClones", |_caller, _call| {
+            opening(std::future::ready(Ok(vec![json!([])])))
+        })
+        .stream("subscribeVcsStatus", move |_caller, call| {
+            let environment = for_vcs.clone();
+            opening(blocking(move || {
+                vcs::status(environment.state_dir(), &call.payload).map(|item| vec![item])
+            }))
         })
 }
 
@@ -269,23 +379,37 @@ mod tests {
             dev_origin: None,
             extra_allowed_origins: vec![],
         };
+        let nowhere = std::path::Path::new("/nowhere");
         let environment = Environment::new(
-            "/nowhere".into(),
+            nowhere.into(),
             String::new(),
             crate::auth::http::descriptor(&config),
         );
+        let services = Services {
+            auth: Arc::new(Auth::new(&config, crate::auth::sessions::tests::store())),
+            lifecycle: Arc::new(Lifecycle::starting(&environment, "")),
+            environment: Arc::new(environment),
+            shell: Arc::new(ShellStore::new(nowhere)),
+            assets: Arc::new(Assets::new(nowhere, vec![0; 32])),
+        };
         assert_eq!(
-            ported(
-                Arc::new(environment),
-                Arc::new(ShellStore::new(std::path::Path::new("/nowhere")))
-            )
-            .registered,
+            ported(services).registered,
             [
                 "server.probe",
                 "server.getConfig",
                 "server.getSettings",
                 "subscribeServerConfig",
                 "orchestration.subscribeShell",
+                "server.reportClientActivity",
+                "server.getProviderRuntimeModeLimits",
+                "server.getTraceDiagnostics",
+                "projects.readFile",
+                "assets.createUrl",
+                "subscribeServerLifecycle",
+                "subscribeAuthAccess",
+                "subscribeTerminalMetadata",
+                "subscribeProjectClones",
+                "subscribeVcsStatus",
             ]
         );
     }
