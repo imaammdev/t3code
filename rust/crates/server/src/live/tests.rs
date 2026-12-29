@@ -13,6 +13,16 @@ async fn next(stream: &mut (impl Stream<Item = StreamItem> + Unpin)) -> Value {
         .unwrap()
 }
 
+/// The next item that is not a repository being found meanwhile.
+async fn next_change(stream: &mut (impl Stream<Item = StreamItem> + Unpin)) -> Value {
+    loop {
+        let item = next(stream).await;
+        if item.get("resolvedRepositoryIdentityRoots").is_none() {
+            return item;
+        }
+    }
+}
+
 fn command(kind: &str, id: &str) -> Value {
     json!({ "type": kind, "commandId": id, "threadId": "parent" })
 }
@@ -34,7 +44,7 @@ async fn a_commit_reaches_the_streams_that_were_open() {
     assert_eq!(next(&mut thread).await["kind"], "snapshot");
 
     commands.dispatch(&command("thread.pin", "c1")).unwrap();
-    let row = next(&mut shell).await;
+    let row = next_change(&mut shell).await;
     assert_eq!(row["kind"], "thread.updated");
     assert!(row["thread"]["pinnedAt"].is_string());
     let event = next(&mut thread).await;
@@ -45,7 +55,7 @@ async fn a_commit_reaches_the_streams_that_were_open() {
     assert_eq!(sent.get("lastSnoozeWakeAt"), Some(&Value::Null));
 
     commands.dispatch(&command("thread.archive", "c2")).unwrap();
-    let removed = next(&mut shell).await;
+    let removed = next_change(&mut shell).await;
     assert_eq!(removed["kind"], "thread.removed");
     assert_eq!(removed.get("deleted"), None);
 

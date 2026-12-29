@@ -93,6 +93,7 @@ async fn rpc_socket(
             .collect(),
     };
     let caller = Caller {
+        connection: Arc::default(),
         session,
         settings_client: SettingsClient::from_capabilities(
             query

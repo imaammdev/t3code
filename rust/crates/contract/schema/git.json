@@ -1,0 +1,210 @@
+{
+  "latinFolds": {
+    "Ŀ": "L",
+    "ŀ": "l",
+    "ŉ": "n",
+    "Đ": "D",
+    "đ": "d",
+    "Ð": "D",
+    "ð": "d",
+    "ß": "ss",
+    "ẞ": "SS",
+    "Ł": "L",
+    "ł": "l",
+    "Ø": "O",
+    "ø": "o",
+    "Æ": "AE",
+    "æ": "ae",
+    "Œ": "OE",
+    "œ": "oe",
+    "Þ": "TH",
+    "þ": "th",
+    "Ħ": "H",
+    "ħ": "h",
+    "ı": "i",
+    "ĸ": "q",
+    "Ŋ": "N",
+    "ŋ": "n",
+    "Ŧ": "T",
+    "ŧ": "t"
+  },
+  "requests": {
+    "github": "PR",
+    "cursor-origin": "PR",
+    "gitlab": "MR",
+    "gitcafe": "PR",
+    "tanstack-source": "PR",
+    "forgejo": "PR",
+    "bitbucket": "PR",
+    "bitbucket-data-center": "PR",
+    "azure-devops": "PR",
+    "unknown": "change request"
+  },
+  "unsynced": "Git could not update its index after the commit. Check git status before your next commit.",
+  "refMove": [
+    {
+      "pattern": "^(?:$|(?:checkout|reset|branch|clone|fetch)\\b|[^:]*\\((?:start|finish|abort|reset)\\): |(?:merge|pull|rebase|cherry-pick)\\b[^()]*: fast-forward$)",
+      "flags": "i",
+      "value": "moved"
+    }
+  ],
+  "checkpointDiff": {
+    "maxBytes": 10000000,
+    "truncated": "\n\n[truncated]",
+    "sql": [
+      "SELECT run_id AS id, ordinal, status\n              FROM orchestration_v2_projection_runs\n              WHERE thread_id = ?1\n              ORDER BY ordinal ASC",
+      "SELECT scope_id AS id, run_id AS \"runId\", kind,\n                json_extract(payload_json, '$.cwd') AS cwd,\n                json_extract(payload_json, '$.label') AS label,\n                json_extract(payload_json, '$.repositoryPath') AS \"repositoryPath\"\n              FROM orchestration_v2_projection_checkpoint_scopes\n              WHERE thread_id = ?1\n              ORDER BY ordinal_within_parent ASC, scope_id ASC",
+      "SELECT scope_id AS \"scopeId\", run_id AS \"runId\",\n                ordinal_within_scope AS \"ordinalWithinScope\",\n                app_run_ordinal AS \"appRunOrdinal\", status,\n                json_extract(payload_json, '$.ref') AS ref\n              FROM orchestration_v2_projection_checkpoints\n              WHERE thread_id = ?1\n              ORDER BY scope_id ASC, ordinal_within_scope ASC"
+    ]
+  },
+  "fetch": [
+    {
+      "pattern": "^(?:fatal: (?:Authentication failed|could not read (?:Username|Password))\\b|\\S+: Permission denied \\(publickey)",
+      "flags": "im",
+      "value": "Git could not authenticate with the remote. Check Git credentials or SSH access on the server, then retry."
+    },
+    {
+      "pattern": "^(?:(?:fatal: |ssh: )?Could not resolve host(?:name)?\\b|fatal: unable to access .+: (?:Could not resolve host|Failed to connect)\\b|ssh: connect to host \\S+ port \\d+: (?:Connection timed out|Connection refused|Network is unreachable)\\b)",
+      "flags": "im",
+      "value": "Git could not reach the remote. Check the server's network connection and remote host, then retry."
+    },
+    {
+      "pattern": "^(?:remote: Repository not found\\.?$|fatal: repository .+ not found$|fatal: .+ does not appear to be a git repository$)",
+      "flags": "im",
+      "value": "Git could not access the remote repository. Check the remote URL and repository permissions on the server."
+    },
+    {
+      "pattern": "^(?:(?:error|fatal): cannot lock ref\\b|fatal: Unable to create ['\"].+\\.lock['\"]:|error: fetching ref \\S+ failed: (?:incorrect old value provided|reference already exists)$)",
+      "flags": "im",
+      "value": "Git could not update a local reference. Another Git operation or a stale lock may be blocking the fetch; check the repository on the server, then retry."
+    },
+    {
+      "pattern": "^fatal: bad object refs\\/",
+      "flags": "im",
+      "value": "Git found a broken local ref. Check the local repository on the server for a damaged or stray ref, then retry."
+    }
+  ],
+  "refLock": [
+    {
+      "pattern": "^(?:(?:error|fatal): cannot lock ref\\b|fatal: Unable to create ['\"].+\\.lock['\"]:|error: fetching ref \\S+ failed: (?:incorrect old value provided|reference already exists)$)",
+      "flags": "im",
+      "value": "locked"
+    }
+  ],
+  "reasons": [
+    {
+      "pattern": "would clobber existing tag",
+      "flags": "i",
+      "value": "tag_would_be_clobbered"
+    },
+    {
+      "pattern": "is already (?:used by worktree at|checked out at)",
+      "flags": "i",
+      "value": "branch_checked_out_in_worktree"
+    },
+    {
+      "pattern": "a branch named .+ already exists",
+      "flags": "i",
+      "value": "branch_already_exists"
+    },
+    {
+      "pattern": "'refs\\/[^'\\n]+' exists; cannot create 'refs\\/",
+      "flags": "i",
+      "value": "ref_name_conflict"
+    },
+    {
+      "pattern": "could not lock config file .+: File exists",
+      "flags": "i",
+      "value": "config_locked"
+    },
+    {
+      "pattern": "(?:authentication failed|could not read Username|could not read Password|permission denied \\([a-z-]+(?:,[a-z-]+)*\\)|permission denied, please try again)",
+      "flags": "i",
+      "value": "authentication_failed"
+    },
+    {
+      "pattern": "host key verification failed",
+      "flags": "i",
+      "value": "host_key_unverified"
+    },
+    {
+      "pattern": "(?:could not read from remote repository|does not appear to be a git repository|repository .+ not found)",
+      "flags": "i",
+      "value": "remote_unreachable"
+    },
+    {
+      "pattern": "fatal: '[^']+' already exists|destination path .+ already exists",
+      "flags": "i",
+      "value": "path_already_exists"
+    },
+    {
+      "pattern": "^fatal: (?:invalid reference: |not a valid object name|needed a single revision|bad revision |'.+' is not a commit and a branch '.+' cannot be created from it)",
+      "flags": "im",
+      "value": "ref_not_found"
+    },
+    {
+      "pattern": "^[ \\t]*![ \\t]+\\[remote rejected\\]",
+      "flags": "im",
+      "value": "push_rejected_by_remote"
+    },
+    {
+      "pattern": "^[ \\t]*![ \\t]+\\[rejected\\][^\\n]*\\((?:non-fast-forward|fetch first)\\)[\\s\\S]*^error: failed to push some refs",
+      "flags": "im",
+      "value": "push_rejected_non_fast_forward"
+    }
+  ],
+  "reasonDetails": {
+    "push_rejected_by_remote": "The remote rejected the push. Push this branch from a terminal to see the server's message.",
+    "push_rejected_non_fast_forward": "The remote has commits this branch doesn't have. Pull or rebase, then push again.",
+    "config_locked": "Another Git process kept the repository's config locked. Wait for it to finish, then retry."
+  },
+  "checkout": [
+    {
+      "pattern": "^error: Your local changes to the following files would be overwritten by checkout:",
+      "flags": "m",
+      "value": "Your local changes would be overwritten by switching branches. Commit, stash, or discard them, then switch again."
+    },
+    {
+      "pattern": "^error: (?:The following untracked working tree files would be (?:overwritten|removed) by checkout|Updating the following directories would lose untracked files in them):",
+      "flags": "m",
+      "value": "Untracked files would be overwritten by switching branches. Commit, move, or delete them, then switch again."
+    },
+    {
+      "pattern": "^error: you need to resolve your current index first",
+      "flags": "m",
+      "value": "There are unresolved conflicts. Resolve them and finish any merge, rebase, or similar operation in progress, or abort it, then switch again."
+    },
+    {
+      "pattern": "^(?:error|fatal): (?:cannot lock ref '.+': )?Unable to create '.+\\.lock': File exists",
+      "flags": "m",
+      "value": "Another Git operation or a stale lock is blocking the switch. Wait for Git to finish, or check the repository on the server, then switch again."
+    }
+  ],
+  "pull": [
+    {
+      "pattern": "^error: (?:Your local changes to the following files would be overwritten by merge:|cannot pull with rebase: )",
+      "flags": "m",
+      "value": "Your local changes are blocking the pull. Commit, stash, or discard them, then pull again."
+    },
+    {
+      "pattern": "^error: (?:The following untracked working tree files would be (?:overwritten|removed) by merge|Updating the following directories would lose untracked files in them):",
+      "flags": "m",
+      "value": "Untracked files would be overwritten by the pull. Commit, move, or delete them, then pull again."
+    },
+    {
+      "pattern": "^(?:error|fatal): (?:Pulling is not possible because you have unmerged files|You have not concluded your )",
+      "flags": "m",
+      "value": "There are unresolved conflicts or an unfinished merge or cherry-pick. Finish or abort it, then pull again."
+    },
+    {
+      "pattern": "^fatal: Not possible to fast-forward",
+      "flags": "m",
+      "value": "Both this branch and its upstream have new commits. Merge or rebase the upstream branch, then pull again."
+    },
+    {
+      "pattern": "^(?:error|fatal): (?:.+: )?Unable to create '.+\\.lock': File exists",
+      "flags": "m",
+      "value": "Another Git operation or a stale lock is blocking the pull. Wait for Git to finish, or check the repository on the server, then pull again."
+    }
+  ]
+}

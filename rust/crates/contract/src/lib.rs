@@ -63,6 +63,16 @@ pub const LIVE_JSON: &str = include_str!("../schema/live.json");
 /// The upstream release whose wire contract this crate was exported from.
 pub const UPSTREAM_JSON: &str = include_str!("../schema/upstream.json");
 
+/// What a project made from nothing starts with.
+pub const MANAGED_JSON: &str = include_str!("../schema/managed.json");
+
+/// The patterns git's failures are told apart by, and what is said about each.
+pub const GIT_JSON: &str = include_str!("../schema/git.json");
+/// Remotes with the repository the original makes of each, for tests.
+pub const GIT_CASES_JSON: &str = include_str!("../schema/git-cases.json");
+/// Limits of looking through a project's folder.
+pub const WORKSPACE_JSON: &str = include_str!("../schema/workspace.json");
+
 #[cfg(test)]
 mod tests {
     use super::*;

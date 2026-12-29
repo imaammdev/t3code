@@ -1,0 +1,69 @@
+{
+  "attempts": 100,
+  "backgrounds": [
+    "#dc2626",
+    "#ea580c",
+    "#d97706",
+    "#16a34a",
+    "#059669",
+    "#0d9488",
+    "#0891b2",
+    "#0284c7",
+    "#2563eb",
+    "#4f46e5",
+    "#7c3aed",
+    "#9333ea",
+    "#c026d3",
+    "#db2777",
+    "#e11d48"
+  ],
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\n  <rect width=\"64\" height=\"64\" rx=\"14\" fill=\"{background}\"/>\n  <text x=\"32\" y=\"32\" dy=\"0.35em\" text-anchor=\"middle\" font-family=\"ui-sans-serif, system-ui, -apple-system, sans-serif\" font-size=\"{size}\" font-weight=\"600\" fill=\"#ffffff\">{initials}</text>\n</svg>\n",
+  "readme": "<img src=\"assets/icon.svg\" width=\"64\" height=\"64\" alt=\"\">\n\n# {name}\n\nCreated in [T3 Code](https://t3.codes).\n",
+  "noIdentity": "Git has no name or email on this machine. Set user.name and user.email, then commit.",
+  "noCommit": "Git could not make the first commit.",
+  "noScratch": "Threads without a project are not available on this environment.",
+  "scratchInRepository": "Threads without a project are off because the T3 home {baseDir} is inside the Git repository {repositoryRoot}. If that repository was created by mistake, move {repositoryRoot}/.git out of the way; otherwise point T3CODE_HOME (or --base-dir) at a folder outside it. Then restart T3 Code.",
+  "noGit": "Git isn't installed on this machine. Install Git to create a project.",
+  "cases": [
+    {
+      "name": "Demo",
+      "folder": "demo",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\n  <rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#e11d48\"/>\n  <text x=\"32\" y=\"32\" dy=\"0.35em\" text-anchor=\"middle\" font-family=\"ui-sans-serif, system-ui, -apple-system, sans-serif\" font-size=\"32\" font-weight=\"600\" fill=\"#ffffff\">D</text>\n</svg>\n"
+    },
+    {
+      "name": "my cool-app",
+      "folder": "my-cool-app",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\n  <rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#7c3aed\"/>\n  <text x=\"32\" y=\"32\" dy=\"0.35em\" text-anchor=\"middle\" font-family=\"ui-sans-serif, system-ui, -apple-system, sans-serif\" font-size=\"26\" font-weight=\"600\" fill=\"#ffffff\">MC</text>\n</svg>\n"
+    },
+    {
+      "name": "Straße Été",
+      "folder": "strasse-ete",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\n  <rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#dc2626\"/>\n  <text x=\"32\" y=\"32\" dy=\"0.35em\" text-anchor=\"middle\" font-family=\"ui-sans-serif, system-ui, -apple-system, sans-serif\" font-size=\"26\" font-weight=\"600\" fill=\"#ffffff\">SÉ</text>\n</svg>\n"
+    },
+    {
+      "name": "a<b & c",
+      "folder": "a-b-c",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\n  <rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#ea580c\"/>\n  <text x=\"32\" y=\"32\" dy=\"0.35em\" text-anchor=\"middle\" font-family=\"ui-sans-serif, system-ui, -apple-system, sans-serif\" font-size=\"26\" font-weight=\"600\" fill=\"#ffffff\">AB</text>\n</svg>\n"
+    },
+    {
+      "name": "🚀",
+      "folder": "project",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\n  <rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#dc2626\"/>\n  <text x=\"32\" y=\"32\" dy=\"0.35em\" text-anchor=\"middle\" font-family=\"ui-sans-serif, system-ui, -apple-system, sans-serif\" font-size=\"26\" font-weight=\"600\" fill=\"#ffffff\">🚀</text>\n</svg>\n"
+    },
+    {
+      "name": "con",
+      "folder": "con-project",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\n  <rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#0d9488\"/>\n  <text x=\"32\" y=\"32\" dy=\"0.35em\" text-anchor=\"middle\" font-family=\"ui-sans-serif, system-ui, -apple-system, sans-serif\" font-size=\"32\" font-weight=\"600\" fill=\"#ffffff\">C</text>\n</svg>\n"
+    },
+    {
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "folder": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\n  <rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#9333ea\"/>\n  <text x=\"32\" y=\"32\" dy=\"0.35em\" text-anchor=\"middle\" font-family=\"ui-sans-serif, system-ui, -apple-system, sans-serif\" font-size=\"32\" font-weight=\"600\" fill=\"#ffffff\">X</text>\n</svg>\n"
+    },
+    {
+      "name": "--1 2",
+      "folder": "1-2",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\n  <rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#9333ea\"/>\n  <text x=\"32\" y=\"32\" dy=\"0.35em\" text-anchor=\"middle\" font-family=\"ui-sans-serif, system-ui, -apple-system, sans-serif\" font-size=\"26\" font-weight=\"600\" fill=\"#ffffff\">12</text>\n</svg>\n"
+    }
+  ]
+}

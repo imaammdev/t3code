@@ -6,6 +6,7 @@
 
 #[rustfmt::skip]
 mod methods;
+mod git;
 
 use std::future::Future;
 use std::sync::Arc;
@@ -33,13 +34,16 @@ use crate::settings::{self, SettingsClient, scopes};
 use crate::shell::{self, ShellStore};
 use crate::thread;
 use crate::trace_diagnostics;
-use crate::vcs;
+use crate::vcs::live::Statuses;
+use crate::workspace::Workspaces;
 
 /// Who is calling: the signed-in session, and what its client can decode.
 #[derive(Clone)]
 pub struct Caller {
     pub session: Session,
     pub settings_client: SettingsClient,
+    /// Kept by everything done for this connection, and gone with it.
+    pub connection: Arc<()>,
 }
 
 pub struct Method {
@@ -175,7 +179,29 @@ impl Methods {
 
     /// Registers a method that answers with a stream. A caller without the
     /// permission gets the denial as the stream's end.
-    pub fn stream<F, S>(mut self, tag: &'static str, open: F) -> Self
+    pub fn stream<F, S>(self, tag: &'static str, open: F) -> Self
+    where
+        F: Fn(Caller, Call) -> S + Send + Sync + 'static,
+        S: Stream<Item = StreamItem> + Send + 'static,
+    {
+        self.stream_after(authorize, tag, open)
+    }
+
+    /// As `unary_by_payload`, for a stream.
+    fn stream_by_payload<F, S>(self, tag: &'static str, open: F) -> Self
+    where
+        F: Fn(Caller, Call) -> S + Send + Sync + 'static,
+        S: Stream<Item = StreamItem> + Send + 'static,
+    {
+        self.stream_after(|_, _| Ok(()), tag, open)
+    }
+
+    fn stream_after<F, S>(
+        mut self,
+        authorize: fn(&Session, &Method) -> Result<(), Failure>,
+        tag: &'static str,
+        open: F,
+    ) -> Self
     where
         F: Fn(Caller, Call) -> S + Send + Sync + 'static,
         S: Stream<Item = StreamItem> + Send + 'static,
@@ -257,6 +283,8 @@ pub struct Services {
     pub assets: Arc<Assets>,
     pub lifecycle: Arc<Lifecycle>,
     pub commands: Arc<Commands>,
+    pub workspaces: Arc<Workspaces>,
+    pub statuses: Arc<Statuses>,
 }
 
 /// Every method ported so far.
@@ -342,6 +370,8 @@ fn ported(services: Services) -> Methods {
         assets,
         lifecycle,
         commands,
+        workspaces,
+        statuses,
     } = services;
     let for_settings = environment.clone();
     let for_updates = environment.clone();
@@ -350,13 +380,20 @@ fn ported(services: Services) -> Methods {
     let for_stream = environment.clone();
     let for_files = environment.clone();
     let for_traces = environment.clone();
-    let for_vcs = environment.clone();
+    let statuses_told = statuses.clone();
+    let local = Arc::new(git::Local {
+        environment: environment.clone(),
+        workspaces,
+        statuses,
+    });
     let for_projects = commands.clone();
+    let for_new = commands.clone();
+    let for_scratch = commands.clone();
     let for_threads = shell.clone();
     let opened = shell.clone();
     let shell_hub = hub.clone();
     let terminal_manager_id = uuid::Uuid::new_v4().to_string();
-    Methods::new()
+    let methods = Methods::new()
         .unary("server.probe", |_caller, _call| async {
             Ok(json!({ "serverTime": to_iso(now_millis()) }))
         })
@@ -467,6 +504,16 @@ fn ported(services: Services) -> Methods {
                 commands.mutate_project(&sent)
             })
         })
+        .unary("projects.createNew", move |_caller, call| {
+            let commands = for_new.clone();
+            blocking(move || {
+                commands.create_new_project(&decoded("projects.createNew", &call.payload)?)
+            })
+        })
+        .unary("projects.ensureScratch", move |_caller, _call| {
+            let commands = for_scratch.clone();
+            blocking(move || commands.ensure_scratch())
+        })
         // A suggestion follows a finished turn, and no turn runs here. The
         // original keeps none between runs of the server either.
         .stream(
@@ -478,11 +525,14 @@ fn ported(services: Services) -> Methods {
                 ))
             },
         )
-        // Tells the original which clients to hold provider work for. There is
-        // no provider here to hold.
-        .unary("server.reportClientActivity", |_caller, call| async move {
-            check_payload("server.reportClientActivity", &call.payload)?;
-            Ok(Value::Null)
+        .unary("server.reportClientActivity", move |caller, call| {
+            let checked = check_payload("server.reportClientActivity", &call.payload);
+            let done = checked.map(|()| {
+                let presence = &statuses_told.presence;
+                presence.report(&caller.connection, call.payload);
+                Value::Null
+            });
+            std::future::ready(done)
         })
         // Limits are per running provider, and none runs here.
         .unary(
@@ -522,13 +572,8 @@ fn ported(services: Services) -> Methods {
         })
         .stream("subscribeProjectClones", |_caller, _call| {
             opening(std::future::ready(Ok(vec![json!([])])))
-        })
-        .stream("subscribeVcsStatus", move |_caller, call| {
-            let environment = for_vcs.clone();
-            opening(blocking(move || {
-                vcs::status(environment.state_dir(), &call.payload).map(|item| vec![item])
-            }))
-        })
+        });
+    git::register(methods, &local)
 }
 
 #[cfg(test)]
@@ -609,7 +654,10 @@ mod tests {
             Arc::new(KeybindingsStore::new(secrets.path(), owner.clone())),
         );
         let hub = Arc::new(Hub::default());
+        let shell = Arc::new(ShellStore::new(nowhere));
         let services = Services {
+            workspaces: Arc::new(Workspaces::new(nowhere, shell.clone(), settings.clone())),
+            statuses: Arc::new(Statuses::new(nowhere, settings.clone(), shell.clone())),
             auth: Arc::new(Auth::new(
                 &config,
                 crate::auth::sessions::tests::store(),
@@ -617,9 +665,15 @@ mod tests {
             )),
             lifecycle: Arc::new(Lifecycle::starting(&environment, "")),
             environment: Arc::new(environment),
-            shell: Arc::new(ShellStore::new(nowhere)),
+            shell,
             assets: Arc::new(Assets::new(nowhere, vec![0; 32])),
-            commands: Arc::new(Commands::new(nowhere, owner, settings, hub.clone())),
+            commands: Arc::new(Commands::new(
+                nowhere,
+                owner,
+                settings,
+                hub.clone(),
+                Arc::default(),
+            )),
             hub,
         };
         assert_eq!(
@@ -643,6 +697,8 @@ mod tests {
                 "orchestration.getOlderSettledThreads",
                 "orchestration.dispatchCommand",
                 "projects.mutate",
+                "projects.createNew",
+                "projects.ensureScratch",
                 "orchestration.subscribePromptSuggestion",
                 "server.reportClientActivity",
                 "server.getProviderRuntimeModeLimits",
@@ -653,7 +709,32 @@ mod tests {
                 "subscribeAuthAccess",
                 "subscribeTerminalMetadata",
                 "subscribeProjectClones",
+                "filesystem.browse",
+                "filesystem.getMetadata",
+                "projects.listEntries",
+                "projects.listIgnoredFiles",
+                "projects.writeFile",
+                "workspace.listFolders",
+                "workspace.scanFolders",
+                "workspace.taskFolder",
+                "orchestration.getWorktreeThreadIds",
+                "orchestration.getTurnDiff",
+                "orchestration.getFullThreadDiff",
+                "review.getBranchCommits",
+                "review.getDiffPreview",
+                "review.getDiffFileContents",
+                "vcs.listRefs",
+                "vcs.createRef",
+                "vcs.switchRef",
+                "vcs.init",
+                "vcs.pull",
+                "vcs.createWorktree",
+                "vcs.removeWorktree",
+                "vcs.refreshStatus",
+                "vcs.refreshBranch",
+                "git.runStackedAction",
                 "subscribeVcsStatus",
+                "subscribeVcsBranch",
             ]
         );
     }

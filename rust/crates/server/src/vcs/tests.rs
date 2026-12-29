@@ -45,17 +45,14 @@ impl Repository {
         self.git(&["commit", "--quiet", "--message=x"]);
     }
 
-    fn status_with(&self, folder: &str, more: Value) -> UnaryResult {
-        let mut payload = json!({ "cwd": self.root.join(folder) });
-        payload
-            .as_object_mut()
-            .unwrap()
-            .extend(more.as_object().cloned().unwrap_or_default());
-        status(&self.temp.path().join("home/userdata"), &payload)
+    fn status_with(&self, folder: &str, with_changes: bool) -> Result<Value, GitError> {
+        let cwd = self.root.join(folder);
+        let state_dir = self.temp.path().join("home/userdata");
+        local_status(&state_dir, cwd.to_str().unwrap(), with_changes)
     }
 
     fn local(&self) -> Value {
-        self.status_with("", Value::Null).unwrap()["local"].take()
+        self.status_with("", true).unwrap()
     }
 }
 
@@ -128,20 +125,14 @@ fn every_kind_of_change_is_listed_and_counted() {
     );
     assert_eq!(repository.local(), local);
 
-    let counted = repository
-        .status_with(
-            "new",
-            json!({ "includeRemote": false, "omitWorkingTreeFiles": true }),
-        )
-        .unwrap();
-    assert_eq!(counted["remote"], Value::Null);
-    let tree = &counted["local"]["workingTree"];
+    let mut counted = without_files(&repository.status_with("new", false).unwrap());
+    let tree = counted["workingTree"].take();
     assert_eq!(
         (&tree["fileCount"], &tree["files"]),
         (&json!(7), &json!([]))
     );
     assert_eq!(tree["filesDigest"].as_str().unwrap().len(), 32);
-    assert!(counted["local"].get("branchChanges").is_none());
+    assert!(counted.get("branchChanges").is_none());
 }
 
 #[test]
@@ -201,8 +192,8 @@ fn a_repository_without_a_commit_or_a_branch_still_answers() {
 fn a_folder_with_no_repository_says_so() {
     let repository = Repository::new();
     let is_repository = |folder: &str| {
-        let answer = repository.status_with(folder, Value::Null).unwrap();
-        answer["local"]["isRepo"].clone()
+        let answer = repository.status_with(folder, true).unwrap();
+        answer["isRepo"].clone()
     };
     assert_eq!(is_repository(""), true);
     for folder in ["..", "missing", "a.txt", ".git"] {
@@ -216,21 +207,26 @@ fn a_repository_inside_the_servers_own_folder_is_not_joined_from_outside() {
     // The repository surrounds the server's home, as after `git init ~`.
     let project = repository.root.join("home/projects/p");
     std::fs::create_dir_all(&project).unwrap();
-    let answer = status(
-        &repository.root.join("home/userdata"),
-        &json!({ "cwd": project }),
-    )
-    .unwrap();
-    assert_eq!(answer["local"]["isRepo"], false);
+    let state_dir = repository.root.join("home/userdata");
+    let answer = local_status(&state_dir, project.to_str().unwrap(), true).unwrap();
+    assert_eq!(answer["isRepo"], false);
+}
+
+#[test]
+fn a_patch_of_a_binary_format_shows_no_lines() {
+    let patch = "diff --git a/a.pdf b/a.pdf\nindex 1..2 100644\n--- a/a.pdf\n+++ b/a.pdf\n@@ -1 +1 @@\n-a\n+b\n";
+    let shown =
+        "diff --git a/a.pdf b/a.pdf\nindex 1..2 100644\nBinary files a/a.pdf and b/a.pdf differ\n";
+    assert_eq!(checkpoints::collapse_binary(patch), shown);
+    let link = patch.replace("100644", "120000");
+    assert_eq!(checkpoints::collapse_binary(&link), link);
 }
 
 #[test]
 fn a_locked_index_is_reported() {
     let repository = Repository::new();
     repository.write(".git/index.lock", "");
-    let Err(Failure::Fail(error)) = repository.status_with("", Value::Null) else {
-        panic!("a locked index is an error");
-    };
+    let error = repository.status_with("", true).unwrap_err().error;
     assert_eq!(error["_tag"], "GitCommandError");
     assert_eq!(error["operation"], "GitVcsDriver.statusDetails.indexPath");
 }

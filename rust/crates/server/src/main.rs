@@ -29,6 +29,8 @@ use server::ownership::Ownership;
 use server::rpc::Services;
 use server::settings::SettingsStore;
 use server::shell::ShellStore;
+use server::vcs::live::Statuses;
+use server::workspace::Workspaces;
 
 fn flag(name: &str) -> Option<String> {
     let mut args = std::env::args().skip(1);
@@ -153,6 +155,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         owner,
         settings.clone(),
         hub.clone(),
+        shell.identities.clone(),
     ));
     let assets = Arc::new(Assets::open(&config.state_dir)?);
 
@@ -170,6 +173,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         lifecycle: Arc::new(lifecycle),
         hub: hub.clone(),
         commands: commands.clone(),
+        workspaces: Arc::new(Workspaces::new(
+            &config.state_dir,
+            shell.clone(),
+            settings.clone(),
+        )),
+        statuses: Arc::new(Statuses::new(
+            &config.state_dir,
+            settings.clone(),
+            shell.clone(),
+        )),
     };
     // Before a client is served, so that every cursor belongs to this run's log.
     if let Err(reason) = commands.open() {

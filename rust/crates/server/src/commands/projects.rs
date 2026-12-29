@@ -1,13 +1,17 @@
 //! Adds, changes and removes projects.
 
-use std::path::{Component, PathBuf};
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, MutexGuard};
+use std::time::Instant;
 
 use super::commit::{self, Receipt};
 use super::*;
 use crate::auth::from_iso;
 use crate::events::Event;
+use crate::paths;
 use crate::shell::{document, project_shell};
+use crate::vcs;
+use crate::workspace::folders::{self, Folder};
 
 /// What of a project is kept in the settings, and under which name there.
 const IN_SETTINGS: [(&str, &str); 4] = [
@@ -17,6 +21,7 @@ const IN_SETTINGS: [(&str, &str); 4] = [
     ("autoPull", "defaultAutoPull"),
 ];
 
+#[derive(Clone, Copy)]
 struct Mutation<'a> {
     command: &'a str,
     project: &'a str,
@@ -83,46 +88,144 @@ impl Mutation<'_> {
     }
 }
 
-pub(super) fn mutate(commands: &Commands, payload: &Value) -> Result<Value, Failure> {
+/// The folders a project is about to have, read from disk before its row is
+/// written.
+#[derive(Default)]
+struct Folders {
+    /// The project's own, when the command names one.
+    root: Option<String>,
+    tracked: Option<Vec<Folder>>,
+}
+
+/// One command about projects at a time, and when each project's folders were
+/// last compared with the disk.
+#[derive(Default)]
+pub(super) struct Projects {
+    writing: Mutex<()>,
+    compared: Mutex<HashMap<String, Instant>>,
+}
+
+impl Projects {
+    fn write_alone(&self) -> MutexGuard<'_, ()> {
+        self.writing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Whether a project's folders have not been looked at for a while. They
+    /// are taken to be looked at now.
+    fn is_due(&self, project: &str) -> bool {
+        let mut compared = self
+            .compared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        compared.retain(|_, at| at.elapsed() < COMPARE_EVERY);
+        if compared.contains_key(project) {
+            return false;
+        }
+        compared.insert(project.to_owned(), Instant::now());
+        true
+    }
+}
+
+const COMPARE_EVERY: Duration = Duration::from_secs(30);
+
+pub(super) fn mutate(commands: &Arc<Commands>, payload: &Value) -> Result<Value, Failure> {
     let mutation = Mutation {
         command: thread::text(&payload["commandId"]),
         project: thread::text(&payload["projectId"]),
         payload,
         now: now_millis(),
     };
-    // Outside the transaction, because it reads folders.
-    let root = match payload["type"] == "project.create" {
-        true => match new_root(&mutation) {
-            Ok(root) => Some(root),
-            Err(refusal) => return Err(mutation.into_failure(refusal)),
-        },
-        false => None,
+    let row = change(commands, &mutation).map_err(|refusal| mutation.into_failure(refusal))?;
+    if row["deletedAt"].is_null() {
+        let commands = commands.clone();
+        let project = thread::text(&row["projectId"]).to_owned();
+        if commands.projects.is_due(&project) {
+            std::thread::spawn(move || compare_folders(&commands, &project));
+        }
+    }
+    answer(commands, &row).map_err(|error| mutation.into_failure(error.into()))
+}
+
+fn change(commands: &Commands, mutation: &Mutation) -> Result<Object, Refusal> {
+    let payload = mutation.payload;
+    let _alone = commands.projects.write_alone();
+    let before = commands.read(|connection| Ok(mutation.row(connection)?))?;
+    let root_before = before.as_ref().map(|row| row["workspaceRoot"].clone());
+    let folders = match payload["type"].as_str() {
+        Some("project.create") => folders_of_new(mutation)?,
+        Some("project.update") => folders_of_changed(mutation, before)?,
+        _ => Folders::default(),
     };
     let mut deleted = false;
-    let done = commands.write(|database| {
+    let row = commands.write(|database| {
         commit::whole(database, |connection| {
             let settings = &commands.settings;
-            let events = match (payload["type"].as_str(), &root) {
-                (Some("project.create"), Some(root)) => {
-                    create(connection, &mutation, settings, root)?
-                }
-                (Some("project.update"), _) => update(connection, &mutation, settings)?,
-                _ => delete(connection, &mutation, &mut deleted)?,
+            let events = match payload["type"].as_str() {
+                Some("project.create") => create(connection, mutation, settings, &folders)?,
+                Some("project.update") => update(connection, mutation, settings, &folders)?,
+                _ => delete(connection, mutation, &mut deleted)?,
             };
             let row = mutation
                 .row(connection)?
                 .ok_or_else(|| mutation.missing())?;
-            Ok((events, answer(&row)?))
+            Ok((events, row))
         })
-    });
+    })?;
     // Tidying up after the project, so its failure does not undo that.
-    if done.is_ok()
-        && deleted
-        && let Err(error) = commands.settings.forget_project(mutation.project)
-    {
+    if deleted && let Err(error) = commands.settings.forget_project(mutation.project) {
         eprintln!("{} {:?}", error.message(), error);
     }
-    done.map_err(|refusal| mutation.into_failure(refusal))
+    let root = &row["workspaceRoot"];
+    let moved = root_before.as_ref().is_some_and(|before| before != root);
+    if payload["type"] != "project.update" || moved || payload.get("faviconPath").is_some() {
+        let before = root_before.as_ref().unwrap_or(root);
+        let roots = [thread::text(before), thread::text(root)];
+        commands.identities.forget(&roots);
+    }
+    Ok(row)
+}
+
+/// Brings the folders a project keeps in step with the repositories in it.
+fn compare_folders(commands: &Commands, project: &str) {
+    let command = format!("project-folders:{project}:{}", now_millis());
+    let mutation = Mutation {
+        command: &command,
+        project,
+        payload: &json!({ "type": "project.update" }),
+        now: now_millis(),
+    };
+    let compared = (|| {
+        let find = || commands.read(|connection| Ok(mutation.row(connection)?));
+        let Some(seen) = find()? else {
+            return Ok(());
+        };
+        let root = thread::text(&seen["workspaceRoot"]).to_owned();
+        let discovered = folders::discover(&root);
+        let _alone = commands.projects.write_alone();
+        let Some(now) = find()?.filter(|now| now["deletedAt"].is_null()) else {
+            return Ok(());
+        };
+        let tracked = Folder::list(&document(&now["trackedFolders"], "tracked folders")?);
+        let merged = folders::merge(discovered, &tracked);
+        if now["workspaceRoot"] != *root || merged == tracked {
+            return Ok(());
+        }
+        let folders = Folders {
+            root: None,
+            tracked: Some(merged),
+        };
+        commands.write(|database| {
+            commit::whole(database, |connection| {
+                let events = update(connection, &mutation, &commands.settings, &folders)?;
+                Ok((events, ()))
+            })
+        })
+    })();
+    if let Err(refusal) = compared {
+        eprintln!("comparing the folders of {project}: {refusal:?}");
+    }
 }
 
 /// Saves what the settings keep of a project. Just before the command commits,
@@ -171,8 +274,14 @@ fn is_script_id(id: &str) -> bool {
 }
 
 /// The project as this method answers it, in the field order of its contract.
-fn answer(row: &Object) -> Result<Value, ReadError> {
+fn answer(commands: &Commands, row: &Object) -> Result<Value, ReadError> {
     let mut shell = project_shell(row)?;
+    let root = thread::text(&row["workspaceRoot"]);
+    let known = match row["deletedAt"].is_null() {
+        true => commands.identities.available(root),
+        false => commands.identities.peek(root),
+    };
+    shell["repositoryIdentity"] = known.identity;
     shell["deletedAt"] = row["deletedAt"].clone();
     let fields = [
         "id",
@@ -196,91 +305,190 @@ fn answer(row: &Object) -> Result<Value, ReadError> {
     Ok(Value::Object(fields.iter().map(of).collect()))
 }
 
-/// An absolute path without `.`, `..` or a slash at its end.
-fn resolved(path: &str) -> Option<PathBuf> {
-    let home = || std::env::var_os("HOME").map(PathBuf::from);
-    let path = match path.strip_prefix('~') {
-        Some("") => home()?,
-        Some(rest) if rest.starts_with(['/', '\\']) => home()?.join(&rest[1..]),
-        _ => std::env::current_dir().ok()?.join(path),
-    };
-    let mut resolved = PathBuf::new();
-    for part in path.components() {
-        match part {
-            Component::ParentDir => {
-                resolved.pop();
-            }
-            Component::CurDir => {}
-            part => resolved.push(part),
-        }
-    }
-    Some(resolved)
-}
-
-/// The folder a new project stands for, made if asked.
-fn new_root(mutation: &Mutation) -> Result<String, Refusal> {
-    let payload = mutation.payload;
-    let tracks = payload["trackedFolders"].as_array();
-    if tracks.is_some_and(|folders| !folders.is_empty()) {
-        return Err(Refusal::unported("tracking folders outside a project"));
-    }
-    let sent = thread::text(&payload["workspaceRoot"]);
-    let root = resolved(sent)
-        .ok_or_else(|| Refusal::unported(format!("finding the folder {sent} stands for")))?;
-    let shown = root
-        .to_str()
-        .ok_or_else(|| Refusal::unported("a folder whose name is not text"))?
-        .to_owned();
+/// The folder a project stands for, made if asked.
+fn normalize_root(mutation: &Mutation, sent: &str, create: bool) -> Result<String, Refusal> {
+    let root = paths::resolve(&paths::expand_home(js_trim(sent)), "");
     let fail =
         |name: &str, message: String| mutation.failed("normalize-workspace", cause(name, message));
-    if !root.exists() && payload["createWorkspaceRootIfMissing"] == true {
+    let stat = |phase: &str| match std::fs::metadata(&root) {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => {
+            let message = format!("Failed to stat workspace root '{root}' during '{phase}'.");
+            Err(fail("WorkspaceRootStatFailedError", message))
+        }
+    };
+    let mut found = stat("validate-existing")?;
+    if found.is_none() && create {
         std::fs::create_dir_all(&root).map_err(|error| {
-            eprintln!("{shown}: {error}");
-            let message = format!("Failed to create workspace root: {shown}");
+            eprintln!("{root}: {error}");
+            let message = format!("Failed to create workspace root: {root}");
             fail("WorkspaceRootCreateFailedError", message)
         })?;
+        found = stat("verify-created")?;
     }
-    if !root.exists() {
-        let message = format!("Workspace root does not exist: {shown}");
+    let Some(found) = found else {
+        let message = format!("Workspace root does not exist: {root}");
         return Err(fail("WorkspaceRootNotExistsError", message));
-    }
-    if !root.is_dir() {
-        let message = format!("Workspace root is not a directory: {shown}");
+    };
+    if !found.is_dir() {
+        let message = format!("Workspace root is not a directory: {root}");
         return Err(fail("WorkspaceRootNotDirectoryError", message));
     }
-    refuse_repositories_inside(&root)?;
-    Ok(shown)
+    Ok(root)
 }
 
-/// The original tracks the repositories it finds two folders deep, by rules
-/// that are not ported. Without any, there is nothing to track.
-fn refuse_repositories_inside(root: &Path) -> Result<(), Refusal> {
-    let linked = std::fs::read_to_string(root.join(".git"))
-        .is_ok_and(|text| text.trim_start().starts_with("gitdir:"));
-    if linked {
-        return Err(Refusal::unported("adding a git worktree as a project"));
-    }
-    let entries = |folder: &Path| -> Vec<PathBuf> {
-        std::fs::read_dir(folder)
-            .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
-            .unwrap_or_default()
-    };
-    let is_open = |path: &PathBuf| path.file_name().is_some_and(|name| name != "node_modules");
-    let inside = entries(root);
-    let lists_folders = inside.iter().any(|path| {
-        path.extension()
-            .is_some_and(|kind| kind == "code-workspace")
-    });
-    let holds_repository = |path: &PathBuf| path.join(".git").exists();
-    let nested = inside.iter().filter(|path| is_open(path)).any(|path| {
-        path.is_dir() && (holds_repository(path) || entries(path).iter().any(holds_repository))
-    });
-    match lists_folders || nested {
-        true => Err(Refusal::unported(
-            "adding a folder that holds other repositories",
-        )),
+fn refuse_worktree_container(mutation: &Mutation, root: &str) -> Result<(), Refusal> {
+    match vcs::is_worktree_container(root) {
         false => Ok(()),
+        true => Err(mutation.invalid(format!(
+            "{root} holds a repository's worktrees but is not a checkout itself. Add one of its worktrees as the project instead."
+        ))),
     }
+}
+
+/// The folders to track: those found in the project, and the ones asked for.
+fn normalize_tracked(
+    mutation: &Mutation,
+    root: &str,
+    asked: &[Folder],
+    known: &[Folder],
+) -> Result<Vec<Folder>, Refusal> {
+    let real = |path: &str| paths::real(path).unwrap_or_else(|_| path.to_owned());
+    let real_root = real(root);
+    let mut added: Vec<Folder> = Vec::new();
+    let mut seen = HashSet::new();
+    for folder in asked.iter().filter(|folder| !folder.discovered) {
+        if !folder.path.starts_with('/') {
+            return Err(mutation.invalid(format!(
+                "Tracked folder '{}' must be an absolute path.",
+                folder.path
+            )));
+        }
+        let path = paths::resolve(&folder.path, "");
+        // Compared by where a link leads, so that it cannot pass for another folder.
+        let leads_to = real(&path);
+        if paths::is_within(root, &path) || paths::is_within(&real_root, &leads_to) {
+            let is_own = path == root || leads_to == real_root;
+            return Err(mutation.invalid(match is_own {
+                true => {
+                    "The project's own folder is always part of it; track other folders.".to_owned()
+                }
+                false => format!("Tracked folder '{path}' contains the project's own folder."),
+            }));
+        }
+        if !seen.insert(leads_to) {
+            return Err(mutation.invalid(format!("Tracked folder '{path}' is listed twice.")));
+        }
+        added.push(Folder {
+            path,
+            name: folder.name.clone(),
+            discovered: false,
+        });
+    }
+    let most = *folders::MAX_FOLDERS;
+    if added.len() > most {
+        return Err(mutation.invalid(format!(
+            "A project tracks at most {most} added folders; {} were given.",
+            added.len()
+        )));
+    }
+    // One that is tracked already may have gone missing since.
+    let new = added
+        .iter()
+        .filter(|folder| known.iter().all(|known| known.path != folder.path));
+    for folder in new {
+        if !Path::new(&folder.path).is_dir() {
+            return Err(mutation.invalid(format!(
+                "'{}' is not a folder on this machine.",
+                folder.path
+            )));
+        }
+    }
+    Ok(folders::merge(folders::discover(root), &added))
+}
+
+fn folders_of_new(mutation: &Mutation) -> Result<Folders, Refusal> {
+    let sent = mutation.payload;
+    let create = sent["createWorkspaceRootIfMissing"] == true;
+    let root = normalize_root(mutation, thread::text(&sent["workspaceRoot"]), create)?;
+    refuse_worktree_container(mutation, &root)?;
+    let asked = Folder::list(&sent["trackedFolders"]);
+    let tracked = normalize_tracked(mutation, &root, &asked, &[])?;
+    Ok(Folders {
+        root: Some(root),
+        tracked: Some(tracked),
+    })
+}
+
+fn folders_of_changed(mutation: &Mutation, before: Option<Object>) -> Result<Folders, Refusal> {
+    let sent = mutation.payload;
+    let before = before
+        .filter(|row| row["deletedAt"].is_null())
+        .ok_or_else(|| mutation.missing())?;
+    let root_before = thread::text(&before["workspaceRoot"]);
+    let root = match sent["workspaceRoot"].as_str() {
+        Some(sent) => Some(normalize_root(mutation, sent, false)?),
+        None => None,
+    };
+    let root = root.filter(|root| root != root_before);
+    if let Some(root) = &root {
+        refuse_worktree_container(mutation, root)?;
+    }
+    let untrack: Vec<&str> = sent["untrackFolders"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(thread::text)
+        .collect();
+    let track = Folder::list(&sent["trackFolders"]);
+    if sent["trackedFolders"].is_null() && untrack.is_empty() && track.is_empty() && root.is_none()
+    {
+        return Ok(Folders::default());
+    }
+    let same = |a: &str, b: &str| paths::resolve(a, "") == paths::resolve(b, "");
+    let known = Folder::list(&document(&before["trackedFolders"], "tracked folders")?);
+    let mut asked = match &sent["trackedFolders"] {
+        Value::Null => known.clone(),
+        listed => Folder::list(listed),
+    };
+    asked.retain(|folder| {
+        !folder.discovered && !untrack.iter().any(|path| same(path, &folder.path))
+    });
+    let new: Vec<Folder> = track
+        .into_iter()
+        .filter(|folder| !asked.iter().any(|kept| same(&kept.path, &folder.path)))
+        .collect();
+    asked.extend(new);
+    let at = root.as_deref().unwrap_or(root_before);
+    let tracked = normalize_tracked(mutation, at, &asked, &known)?;
+    Ok(Folders {
+        root,
+        tracked: Some(tracked),
+    })
+}
+
+/// The project another folder's path belongs to, as its command is refused.
+fn conflict(
+    connection: &Connection,
+    mutation: &Mutation,
+    root: &str,
+) -> Result<Option<Decided>, Refusal> {
+    let owner: Option<String> = connection
+        .prepare_cached(
+            "SELECT (SELECT project_id FROM projection_projects
+             WHERE workspace_root = ?1 AND deleted_at IS NULL
+             ORDER BY created_at ASC, project_id ASC LIMIT 1)",
+        )?
+        .query_row([root], |row| row.get(0))?;
+    let other = owner.filter(|owner| owner != mutation.project);
+    Ok(other.map(|owner| {
+        Decided::Rejected(json!({
+            "_tag": "ProjectWorkspaceConflictError",
+            "workspaceRoot": root,
+            "conflictingProjectId": owner,
+        }))
+    }))
 }
 
 /// What a project's command came to: an event, or why there is none.
@@ -302,7 +510,7 @@ fn create(
     connection: &Connection,
     mutation: &Mutation,
     settings: &SettingsStore,
-    root: &str,
+    folders: &Folders,
 ) -> Result<Events, Refusal> {
     let kind = "project.create";
     commit(connection, mutation, kind, || {
@@ -315,23 +523,13 @@ fn create(
         if let Some(detail) = unusable_script(&sent["scripts"], &Value::Null) {
             return Ok(invariant(kind, detail));
         }
-        let owner: Option<String> = connection
-            .prepare_cached(
-                "SELECT (SELECT project_id FROM projection_projects
-                 WHERE workspace_root = ?1 AND deleted_at IS NULL
-                 ORDER BY created_at ASC, project_id ASC LIMIT 1)",
-            )?
-            .query_row([root], |row| row.get(0))?;
-        if let Some(owner) = owner {
-            return Ok(Decided::Rejected(json!({
-                "_tag": "ProjectWorkspaceConflictError",
-                "workspaceRoot": root,
-                "conflictingProjectId": owner,
-            })));
+        let root = folders.root.as_deref().unwrap_or_default();
+        if let Some(conflict) = conflict(connection, mutation, root)? {
+            return Ok(conflict);
         }
         save_settings(mutation, settings)?;
         let at = to_iso(mutation.now);
-        let payload = json!({
+        let mut payload = json!({
             "projectId": project,
             "title": mutation.payload["title"],
             "workspaceRoot": root,
@@ -339,9 +537,12 @@ fn create(
             "faviconPath": null,
             "projectIcon": null,
             "scripts": sent.get("scripts").unwrap_or(&json!([])),
-            "createdAt": at,
-            "updatedAt": at,
         });
+        if let Some(tracked) = folders.tracked.as_ref().filter(|found| !found.is_empty()) {
+            payload["trackedFolders"] = folders::to_json(tracked);
+        }
+        payload["createdAt"] = at.clone().into();
+        payload["updatedAt"] = at.into();
         Ok(Decided::Event("project.created", payload))
     })
 }
@@ -350,6 +551,7 @@ fn update(
     connection: &Connection,
     mutation: &Mutation,
     settings: &SettingsStore,
+    folders: &Folders,
 ) -> Result<Events, Refusal> {
     let kind = "project.meta.update";
     let sent = mutation.payload;
@@ -357,13 +559,6 @@ fn update(
         .row(connection)?
         .filter(|row| row["deletedAt"].is_null())
         .ok_or_else(|| mutation.missing())?;
-    let folders = ["trackedFolders", "trackFolders", "untrackFolders"];
-    if folders.iter().any(|field| !sent[*field].is_null()) {
-        return Err(Refusal::unported("tracking folders outside a project"));
-    }
-    if !sent["workspaceRoot"].is_null() && sent["workspaceRoot"] != current["workspaceRoot"] {
-        return Err(Refusal::unported("moving a project to another folder"));
-    }
     commit(connection, mutation, kind, || {
         let icon = &sent["projectIcon"];
         if icon["kind"] == "monogram" {
@@ -378,11 +573,19 @@ fn update(
         if let Some(detail) = unusable_script(&sent["scripts"], &saved) {
             return Ok(invariant(kind, detail));
         }
+        if let Some(root) = &folders.root
+            && let Some(conflict) = conflict(connection, mutation, root)?
+        {
+            return Ok(conflict);
+        }
         save_settings(mutation, settings)?;
         let at = Value::from(to_iso(mutation.now));
         let mut payload = json!({ "projectId": mutation.project });
         if !sent["title"].is_null() {
             payload["title"] = sent["title"].clone();
+        }
+        if let Some(root) = &folders.root {
+            payload["workspaceRoot"] = root.as_str().into();
         }
         for field in [
             "defaultModelSelection",
@@ -395,6 +598,9 @@ fn update(
             if let Some(value) = sent.get(field) {
                 payload[field] = value.clone();
             }
+        }
+        if let Some(tracked) = &folders.tracked {
+            payload["trackedFolders"] = folders::to_json(tracked);
         }
         for (field, column) in [("pinned", "pinnedAt"), ("archived", "archivedAt")] {
             payload[column] = match (&sent[field], &current[column]) {
@@ -635,7 +841,12 @@ fn project(
                 ("autoPull", 0.into()),
                 ("projectIcon", Value::Null),
                 ("scripts", payload["scripts"].to_string().into()),
-                ("trackedFolders", "[]".into()),
+                (
+                    "trackedFolders",
+                    payload
+                        .get("trackedFolders")
+                        .map_or("[]".into(), |folders| folders.to_string().into()),
+                ),
                 ("pinnedAt", Value::Null),
                 ("archivedAt", Value::Null),
                 ("deletedAt", Value::Null),
@@ -662,8 +873,12 @@ fn project(
             if payload.get("title").is_some() {
                 set("hasCustomTitle", 1.into());
             }
+            if let Some(folders) = payload.get("trackedFolders") {
+                set("trackedFolders", folders.to_string().into());
+            }
             for column in [
                 "title",
+                "workspaceRoot",
                 "faviconPath",
                 "pinnedAt",
                 "archivedAt",

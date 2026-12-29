@@ -14,9 +14,43 @@
       "server.updateSettings": 1190,
       "server.upsertKeybinding": 1408,
       "server.removeKeybinding": 1412,
-      "projects.mutate": 1413
+      "projects.mutate": 1413,
+      "filesystem.browse": 1478,
+      "filesystem.getMetadata": 1482,
+      "git.runStackedAction": 1485,
+      "orchestration.getFullThreadDiff": 1499,
+      "orchestration.getTurnDiff": 1500,
+      "orchestration.getWorktreeThreadIds": 1501,
+      "projects.createNew": 1502,
+      "projects.ensureScratch": 1504,
+      "projects.listEntries": 1505,
+      "projects.listIgnoredFiles": 1507,
+      "projects.searchContents": 1509,
+      "projects.searchEntries": 1512,
+      "projects.writeFile": 1519,
+      "review.getBranchCommits": 1525,
+      "review.getDiffFileContents": 1526,
+      "review.getDiffPreview": 1540,
+      "subscribeVcsBranch": 1554,
+      "subscribeVcsStatus": 1555,
+      "subscribeWorktreeSetup": 1556,
+      "vcs.createRef": 1557,
+      "vcs.createWorktree": 1558,
+      "vcs.init": 1559,
+      "vcs.listRefs": 1565,
+      "vcs.pull": 1575,
+      "vcs.refreshBranch": 1554,
+      "vcs.refreshStatus": 1576,
+      "vcs.removeWorktree": 1577,
+      "vcs.switchRef": 1578,
+      "workspace.layoutCommands": 1579,
+      "workspace.listFolders": 1580,
+      "workspace.scanFolders": 1581,
+      "workspace.taskFolder": 1582,
+      "worktreeSetup.cancel": 1583,
+      "projectFile": 1584
     },
-    "secretProviderConfigs": { "one_password": 1478 }
+    "secretProviderConfigs": { "one_password": 1612 }
   },
   "nodes": [
     {
@@ -11110,7 +11144,1084 @@
     {
       "tag": "Objects",
       "message": "Expected object",
-      "fields": [{ "name": "account", "type": 1479, "plain": true }]
+      "fields": [
+        { "name": "partialPath", "type": 1479 },
+        { "name": "cwd", "type": 1480, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "String",
+      "checks": [
+        { "rule": "nonBlank", "message": "Expected a non-blank string" },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 4096,
+          "message": "Expected a value with a length of at most 4096"
+        }
+      ],
+      "links": [{ "to": 6, "convert": "trim" }],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Union",
+      "message": "Expected string | null",
+      "members": [
+        { "type": 1481, "types": ["string"] },
+        { "type": 1204, "types": ["null"] }
+      ]
+    },
+    {
+      "tag": "String",
+      "checks": [
+        { "rule": "nonBlank", "message": "Expected a non-blank string" },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 4096,
+          "message": "Expected a value with a length of at most 4096"
+        }
+      ],
+      "links": [{ "to": 6, "convert": "pass" }],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [{ "name": "paths", "type": 1483, "plain": true }]
+    },
+    {
+      "tag": "Arrays",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 64,
+          "message": "Expected a value with a length of at most 64"
+        }
+      ],
+      "message": "Expected array",
+      "item": 1484
+    },
+    {
+      "tag": "String",
+      "checks": [
+        { "rule": "nonBlank", "message": "Expected a non-blank string" },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 4096,
+          "message": "Expected a value with a length of at most 4096"
+        }
+      ],
+      "links": [{ "to": 6, "convert": "pass" }],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "actionId", "type": 12 },
+        { "name": "cwd", "type": 1423 },
+        { "name": "action", "type": 1486, "plain": true },
+        { "name": "commitMessage", "type": 1492, "optional": true, "plain": true },
+        { "name": "featureBranch", "type": 1241, "optional": true, "plain": true },
+        { "name": "expectedBranch", "type": 1494, "optional": true, "plain": true },
+        { "name": "filePaths", "type": 1496, "optional": true, "plain": true },
+        { "name": "threadId", "type": 1242, "optional": true, "plain": true },
+        { "name": "projectId", "type": 1242, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "Union",
+      "message": "Expected \"commit\" | \"push\" | \"create_pr\" | \"commit_push\" | \"commit_push_pr\"",
+      "members": [
+        { "type": 1487, "literal": "commit" },
+        { "type": 1488, "literal": "push" },
+        { "type": 1489, "literal": "create_pr" },
+        { "type": 1490, "literal": "commit_push" },
+        { "type": 1491, "literal": "commit_push_pr" }
+      ]
+    },
+    { "tag": "Literal", "message": "Expected \"commit\"", "literal": "commit" },
+    { "tag": "Literal", "message": "Expected \"push\"", "literal": "push" },
+    { "tag": "Literal", "message": "Expected \"create_pr\"", "literal": "create_pr" },
+    { "tag": "Literal", "message": "Expected \"commit_push\"", "literal": "commit_push" },
+    { "tag": "Literal", "message": "Expected \"commit_push_pr\"", "literal": "commit_push_pr" },
+    {
+      "tag": "Union",
+      "message": "Expected string | null",
+      "members": [
+        { "type": 1493, "types": ["string"] },
+        { "type": 1204, "types": ["null"] }
+      ]
+    },
+    {
+      "tag": "String",
+      "checks": [
+        { "rule": "nonBlank", "message": "Expected a non-blank string" },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 10000,
+          "message": "Expected a value with a length of at most 10000"
+        }
+      ],
+      "links": [{ "to": 6, "convert": "trim" }],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Union",
+      "message": "Expected string | null",
+      "members": [
+        { "type": 1495, "types": ["string"] },
+        { "type": 1204, "types": ["null"] }
+      ]
+    },
+    {
+      "tag": "String",
+      "checks": [{ "rule": "nonBlankAscii", "message": "Expected a non-blank string" }],
+      "links": [{ "to": 6, "convert": "trimAscii" }],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Union",
+      "message": "Expected array | null",
+      "members": [
+        { "type": 1497, "types": ["array"] },
+        { "type": 1204, "types": ["null"] }
+      ]
+    },
+    {
+      "tag": "Arrays",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        }
+      ],
+      "message": "Expected array",
+      "item": 1498
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        }
+      ],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "threadId", "type": 12 },
+        { "name": "toTurnCount", "type": 1477, "plain": true },
+        { "name": "ignoreWhitespace", "type": 226, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "Objects",
+      "checks": [
+        {
+          "rule": "turnRange",
+          "message": "fromTurnCount must be less than or equal to toTurnCount"
+        }
+      ],
+      "message": "Expected OrchestrationTurnDiffRange",
+      "fields": [
+        { "name": "fromTurnCount", "type": 1477, "plain": true },
+        { "name": "toTurnCount", "type": 1477, "plain": true },
+        { "name": "threadId", "type": 12 },
+        { "name": "ignoreWhitespace", "type": 226, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [{ "name": "worktreePath", "type": 12 }]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [{ "name": "name", "type": 1503 }]
+    },
+    {
+      "tag": "String",
+      "checks": [
+        { "rule": "nonBlank", "message": "Expected a non-blank string" },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 200,
+          "message": "Expected a value with a length of at most 200"
+        }
+      ],
+      "links": [{ "to": 6, "convert": "trim" }],
+      "message": "Expected string"
+    },
+    { "tag": "Objects", "message": "Expected object | array", "fields": [] },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 1423 },
+        { "name": "directoryPath", "type": 1506, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "Union",
+      "message": "Expected string | null",
+      "members": [
+        { "type": 6, "types": ["string"] },
+        { "type": 1204, "types": ["null"] }
+      ]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 12 },
+        { "name": "query", "type": 1508, "optional": true }
+      ]
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMaxLength",
+          "maxLength": 256,
+          "message": "Expected a value with a length of at most 256"
+        }
+      ],
+      "links": [{ "to": 106, "convert": "trim" }],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 12 },
+        { "name": "query", "type": 1510, "plain": true },
+        { "name": "limit", "type": 1511, "plain": true },
+        { "name": "caseSensitive", "type": 47, "plain": true },
+        { "name": "wholeWord", "type": 47, "plain": true },
+        { "name": "useRegex", "type": 47, "plain": true }
+      ]
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 256,
+          "message": "Expected a value with a length of at most 256"
+        }
+      ],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Number",
+      "checks": [
+        { "rule": "isInt", "message": "Expected an integer" },
+        {
+          "rule": "isGreaterThanOrEqualTo",
+          "minimum": 1,
+          "message": "Expected a value greater than or equal to 1"
+        },
+        {
+          "rule": "isLessThanOrEqualTo",
+          "maximum": 500,
+          "message": "Expected a value less than or equal to 500"
+        }
+      ],
+      "message": "Expected number"
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 12 },
+        { "name": "query", "type": 1513 },
+        { "name": "limit", "type": 1514, "plain": true },
+        { "name": "kind", "type": 1515, "optional": true, "plain": true },
+        { "name": "imageOnly", "type": 1241, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMaxLength",
+          "maxLength": 256,
+          "message": "Expected a value with a length of at most 256"
+        }
+      ],
+      "links": [{ "to": 6, "convert": "trim" }],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Number",
+      "checks": [
+        { "rule": "isInt", "message": "Expected an integer" },
+        {
+          "rule": "isGreaterThanOrEqualTo",
+          "minimum": 1,
+          "message": "Expected a value greater than or equal to 1"
+        },
+        {
+          "rule": "isLessThanOrEqualTo",
+          "maximum": 200,
+          "message": "Expected a value less than or equal to 200"
+        }
+      ],
+      "message": "Expected number"
+    },
+    {
+      "tag": "Union",
+      "message": "Expected \"file\" | \"directory\" | null",
+      "members": [
+        { "type": 1516, "types": ["string"] },
+        { "type": 1204, "types": ["null"] }
+      ]
+    },
+    {
+      "tag": "Union",
+      "message": "Expected \"file\" | \"directory\"",
+      "members": [
+        { "type": 1517, "literal": "file" },
+        { "type": 1518, "literal": "directory" }
+      ]
+    },
+    { "tag": "Literal", "message": "Expected \"file\"", "literal": "file" },
+    { "tag": "Literal", "message": "Expected \"directory\"", "literal": "directory" },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 12 },
+        { "name": "relativePath", "type": 1520, "plain": true },
+        { "name": "contents", "type": 6, "plain": true },
+        { "name": "encoding", "type": 1521, "optional": true, "plain": true },
+        { "name": "ifRevisions", "type": 1523, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 4096,
+          "message": "Expected a value with a length of at most 4096"
+        }
+      ],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Union",
+      "message": "Expected \"base64\" | null",
+      "members": [
+        { "type": 1522, "literal": "base64" },
+        { "type": 1204, "types": ["null"] }
+      ]
+    },
+    { "tag": "Literal", "message": "Expected \"base64\"", "literal": "base64" },
+    {
+      "tag": "Union",
+      "message": "Expected array | null",
+      "members": [
+        { "type": 1524, "types": ["array"] },
+        { "type": 1204, "types": ["null"] }
+      ]
+    },
+    { "tag": "Arrays", "message": "Expected array", "item": 6 },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 1423 },
+        { "name": "baseRef", "type": 1494, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 1423 },
+        { "name": "sourceKind", "type": 1527, "plain": true },
+        { "name": "changeType", "type": 1531, "plain": true },
+        { "name": "baseRef", "type": 1537, "plain": true },
+        { "name": "headRef", "type": 1538, "plain": true },
+        { "name": "oldPath", "type": 1539, "plain": true },
+        { "name": "newPath", "type": 1539, "plain": true }
+      ]
+    },
+    {
+      "tag": "Union",
+      "message": "Expected \"working-tree\" | \"branch-range\" | \"commit\"",
+      "members": [
+        { "type": 1528, "literal": "working-tree" },
+        { "type": 1529, "literal": "branch-range" },
+        { "type": 1530, "literal": "commit" }
+      ]
+    },
+    { "tag": "Literal", "message": "Expected \"working-tree\"", "literal": "working-tree" },
+    { "tag": "Literal", "message": "Expected \"branch-range\"", "literal": "branch-range" },
+    { "tag": "Literal", "message": "Expected \"commit\"", "literal": "commit" },
+    {
+      "tag": "Union",
+      "message": "Expected \"change\" | \"rename-pure\" | \"rename-changed\" | \"new\" | \"deleted\"",
+      "members": [
+        { "type": 1532, "literal": "change" },
+        { "type": 1533, "literal": "rename-pure" },
+        { "type": 1534, "literal": "rename-changed" },
+        { "type": 1535, "literal": "new" },
+        { "type": 1536, "literal": "deleted" }
+      ]
+    },
+    { "tag": "Literal", "message": "Expected \"change\"", "literal": "change" },
+    { "tag": "Literal", "message": "Expected \"rename-pure\"", "literal": "rename-pure" },
+    { "tag": "Literal", "message": "Expected \"rename-changed\"", "literal": "rename-changed" },
+    { "tag": "Literal", "message": "Expected \"new\"", "literal": "new" },
+    { "tag": "Literal", "message": "Expected \"deleted\"", "literal": "deleted" },
+    {
+      "tag": "Union",
+      "message": "Expected string | null",
+      "members": [
+        { "type": 1495, "types": ["string"] },
+        { "type": 7, "types": ["null"] }
+      ]
+    },
+    {
+      "tag": "Union",
+      "message": "Expected string | null",
+      "members": [
+        { "type": 1495, "types": ["string"] },
+        { "type": 7, "types": ["null"] }
+      ]
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        }
+      ],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 1423 },
+        { "name": "baseRef", "type": 1494, "optional": true, "plain": true },
+        { "name": "mergeBase", "type": 1541, "optional": true, "plain": true },
+        { "name": "commitSha", "type": 1242, "optional": true, "plain": true },
+        { "name": "ignoreWhitespace", "type": 226, "optional": true, "plain": true },
+        { "name": "sourceKind", "type": 1542, "optional": true, "plain": true },
+        { "name": "trackedOnly", "type": 226, "optional": true, "plain": true },
+        { "name": "completionToken", "type": 106, "optional": true, "plain": true },
+        { "name": "completionDelta", "type": 226, "optional": true, "plain": true },
+        { "name": "includeFileFingerprints", "type": 226, "optional": true, "plain": true },
+        { "name": "metadataOnly", "type": 226, "optional": true, "plain": true },
+        { "name": "file", "type": 1545, "optional": true, "plain": true },
+        { "name": "files", "type": 1552, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "pattern",
+          "source": "^(?:[0-9a-f]{40}|[0-9a-f]{64}|HEAD)$",
+          "flags": "",
+          "message": "Expected a string matching the RegExp ^(?:[0-9a-f]{40}|[0-9a-f]{64}|HEAD)$"
+        }
+      ],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Union",
+      "message": "Expected \"working-tree\" | \"branch-range\"",
+      "members": [
+        { "type": 1543, "literal": "working-tree" },
+        { "type": 1544, "literal": "branch-range" }
+      ]
+    },
+    { "tag": "Literal", "message": "Expected \"working-tree\"", "literal": "working-tree" },
+    { "tag": "Literal", "message": "Expected \"branch-range\"", "literal": "branch-range" },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "path", "type": 1539, "plain": true },
+        { "name": "previousPath", "type": 1546, "plain": true },
+        { "name": "sourceKind", "type": 1547, "plain": true },
+        { "name": "changeType", "type": 1551, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "Union",
+      "message": "Expected string | null",
+      "members": [
+        { "type": 1539, "types": ["string"] },
+        { "type": 7, "types": ["null"] }
+      ]
+    },
+    {
+      "tag": "Union",
+      "message": "Expected \"working-tree\" | \"branch-range\" | \"commit\"",
+      "members": [
+        { "type": 1548, "literal": "working-tree" },
+        { "type": 1549, "literal": "branch-range" },
+        { "type": 1550, "literal": "commit" }
+      ]
+    },
+    { "tag": "Literal", "message": "Expected \"working-tree\"", "literal": "working-tree" },
+    { "tag": "Literal", "message": "Expected \"branch-range\"", "literal": "branch-range" },
+    { "tag": "Literal", "message": "Expected \"commit\"", "literal": "commit" },
+    {
+      "tag": "Union",
+      "message": "Expected \"change\" | \"rename-pure\" | \"rename-changed\" | \"new\" | \"deleted\"",
+      "members": [
+        { "type": 1532, "literal": "change" },
+        { "type": 1533, "literal": "rename-pure" },
+        { "type": 1534, "literal": "rename-changed" },
+        { "type": 1535, "literal": "new" },
+        { "type": 1536, "literal": "deleted" }
+      ]
+    },
+    {
+      "tag": "Arrays",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 32,
+          "message": "Expected a value with a length of at most 32"
+        }
+      ],
+      "message": "Expected array",
+      "item": 1553
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "path", "type": 1539, "plain": true },
+        { "name": "previousPath", "type": 1546, "plain": true },
+        { "name": "sourceKind", "type": 1547, "plain": true },
+        { "name": "changeType", "type": 1551, "optional": true, "plain": true }
+      ]
+    },
+    { "tag": "Objects", "message": "Expected object", "fields": [{ "name": "cwd", "type": 1423 }] },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 1423 },
+        { "name": "includeRemote", "type": 1241, "optional": true, "plain": true },
+        { "name": "omitWorkingTreeFiles", "type": 1241, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "threadId", "type": 12 },
+        { "name": "includeProjectCheck", "type": 226, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 1423 },
+        { "name": "refName", "type": 1495 },
+        { "name": "switchRef", "type": 1241, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 1423 },
+        { "name": "refName", "type": 1495 },
+        { "name": "newRefName", "type": 1494, "optional": true, "plain": true },
+        { "name": "baseRefName", "type": 1494, "optional": true, "plain": true },
+        { "name": "path", "type": 7, "plain": true },
+        { "name": "ahead", "type": 1241, "optional": true, "plain": true },
+        { "name": "startFromOrigin", "type": 1241, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 1423 },
+        { "name": "kind", "type": 1560, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "Union",
+      "message": "Expected \"git\" | \"jj\" | \"unknown\" | null",
+      "members": [
+        { "type": 1561, "types": ["string"] },
+        { "type": 1204, "types": ["null"] }
+      ]
+    },
+    {
+      "tag": "Union",
+      "message": "Expected \"git\" | \"jj\" | \"unknown\"",
+      "members": [
+        { "type": 1562, "literal": "git" },
+        { "type": 1563, "literal": "jj" },
+        { "type": 1564, "literal": "unknown" }
+      ]
+    },
+    { "tag": "Literal", "message": "Expected \"git\"", "literal": "git" },
+    { "tag": "Literal", "message": "Expected \"jj\"", "literal": "jj" },
+    { "tag": "Literal", "message": "Expected \"unknown\"", "literal": "unknown" },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 1423 },
+        { "name": "query", "type": 1566, "optional": true, "plain": true },
+        { "name": "cursor", "type": 1476, "optional": true, "plain": true },
+        { "name": "includeMatchingRemoteRefs", "type": 1241, "optional": true, "plain": true },
+        { "name": "refKind", "type": 1568, "optional": true, "plain": true },
+        { "name": "refresh", "type": 1241, "optional": true, "plain": true },
+        { "name": "limit", "type": 1573, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "Union",
+      "message": "Expected string | null",
+      "members": [
+        { "type": 1567, "types": ["string"] },
+        { "type": 1204, "types": ["null"] }
+      ]
+    },
+    {
+      "tag": "String",
+      "checks": [
+        { "rule": "nonBlankAscii", "message": "Expected a non-blank string" },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 4096,
+          "message": "Expected a value with a length of at most 4096"
+        }
+      ],
+      "links": [{ "to": 6, "convert": "trimAscii" }],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Union",
+      "message": "Expected \"all\" | \"local\" | \"remote\" | null",
+      "members": [
+        { "type": 1569, "types": ["string"] },
+        { "type": 1204, "types": ["null"] }
+      ]
+    },
+    {
+      "tag": "Union",
+      "message": "Expected \"all\" | \"local\" | \"remote\"",
+      "members": [
+        { "type": 1570, "literal": "all" },
+        { "type": 1571, "literal": "local" },
+        { "type": 1572, "literal": "remote" }
+      ]
+    },
+    { "tag": "Literal", "message": "Expected \"all\"", "literal": "all" },
+    { "tag": "Literal", "message": "Expected \"local\"", "literal": "local" },
+    { "tag": "Literal", "message": "Expected \"remote\"", "literal": "remote" },
+    {
+      "tag": "Union",
+      "message": "Expected number | null",
+      "members": [
+        { "type": 1574, "types": ["number"] },
+        { "type": 1204, "types": ["null"] }
+      ]
+    },
+    {
+      "tag": "Number",
+      "checks": [
+        { "rule": "isInt", "message": "Expected an integer" },
+        {
+          "rule": "isGreaterThanOrEqualTo",
+          "minimum": 1,
+          "message": "Expected a value greater than or equal to 1"
+        },
+        {
+          "rule": "isLessThanOrEqualTo",
+          "maximum": 200,
+          "message": "Expected a value less than or equal to 200"
+        }
+      ],
+      "message": "Expected number"
+    },
+    { "tag": "Objects", "message": "Expected object", "fields": [{ "name": "cwd", "type": 1423 }] },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 1423 },
+        { "name": "localOnly", "type": 1241, "optional": true, "plain": true },
+        { "name": "omitResult", "type": 1241, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 1423 },
+        { "name": "path", "type": 1423 },
+        { "name": "force", "type": 1241, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "cwd", "type": 1423 },
+        { "name": "refName", "type": 1495 }
+      ]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [{ "name": "projectId", "type": 12 }]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [{ "name": "projectId", "type": 12 }]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [{ "name": "workspaceRoot", "type": 12 }]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [{ "name": "worktreePath", "type": 12 }]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [{ "name": "threadId", "type": 12 }]
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "$schema", "type": 1585, "optional": true, "plain": true },
+        { "name": "iconPath", "type": 1586, "optional": true },
+        { "name": "defaultThreadEnvMode", "type": 1588, "optional": true, "plain": true },
+        { "name": "worktreeSubmodules", "type": 1589, "optional": true, "plain": true },
+        { "name": "ignoreRepositories", "type": 1590, "optional": true, "plain": true },
+        { "name": "worktreeLayout", "type": 1591, "optional": true, "plain": true },
+        { "name": "worktreeSparsePatternsPath", "type": 1596, "optional": true },
+        { "name": "scripts", "type": 1598, "optional": true, "plain": true }
+      ]
+    },
+    { "tag": "String", "message": "Expected string" },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 512,
+          "message": "Expected a value with a length of at most 512"
+        }
+      ],
+      "links": [{ "to": 1587, "convert": "trim" }],
+      "message": "Expected string"
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 512,
+          "message": "Expected a value with a length of at most 512"
+        }
+      ],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Union",
+      "message": "Expected \"local\" | \"worktree\"",
+      "members": [
+        { "type": 224, "literal": "local" },
+        { "type": 225, "literal": "worktree" }
+      ]
+    },
+    {
+      "tag": "Union",
+      "message": "Expected \"recursive\" | \"top-level\" | \"none\"",
+      "members": [
+        { "type": 266, "literal": "recursive" },
+        { "type": 267, "literal": "top-level" },
+        { "type": 268, "literal": "none" }
+      ]
+    },
+    { "tag": "Arrays", "message": "Expected array", "item": 6 },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "create", "type": 1592 },
+        { "name": "remove", "type": 1594, "optional": true }
+      ]
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 4096,
+          "message": "Expected a value with a length of at most 4096"
+        }
+      ],
+      "links": [{ "to": 1593, "convert": "trim" }],
+      "message": "Expected string"
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 4096,
+          "message": "Expected a value with a length of at most 4096"
+        }
+      ],
+      "message": "Expected string"
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 4096,
+          "message": "Expected a value with a length of at most 4096"
+        }
+      ],
+      "links": [{ "to": 1595, "convert": "trim" }],
+      "message": "Expected string"
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 4096,
+          "message": "Expected a value with a length of at most 4096"
+        }
+      ],
+      "message": "Expected string"
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 512,
+          "message": "Expected a value with a length of at most 512"
+        }
+      ],
+      "links": [{ "to": 1597, "convert": "trim" }],
+      "message": "Expected string"
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        },
+        {
+          "rule": "isMaxLength",
+          "maxLength": 512,
+          "message": "Expected a value with a length of at most 512"
+        }
+      ],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Arrays",
+      "checks": [
+        {
+          "rule": "isMaxLength",
+          "maxLength": 50,
+          "message": "Expected a value with a length of at most 50"
+        }
+      ],
+      "message": "Expected array",
+      "item": 1599
+    },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [
+        { "name": "name", "type": 1600 },
+        { "name": "command", "type": 1602 },
+        { "name": "icon", "type": 1604, "optional": true, "plain": true },
+        { "name": "runOnWorktreeCreate", "type": 1605, "optional": true, "plain": true },
+        { "name": "runOnSettle", "type": 1606, "optional": true, "plain": true },
+        { "name": "stopOnSettle", "type": 1607, "optional": true, "plain": true },
+        { "name": "async", "type": 1608, "optional": true, "plain": true },
+        { "name": "previewUrl", "type": 1609, "optional": true },
+        { "name": "autoOpenPreview", "type": 1611, "optional": true, "plain": true }
+      ]
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        }
+      ],
+      "links": [{ "to": 1601, "convert": "trim" }],
+      "message": "Expected string"
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        }
+      ],
+      "message": "Expected string"
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        }
+      ],
+      "links": [{ "to": 1603, "convert": "trim" }],
+      "message": "Expected string"
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        }
+      ],
+      "message": "Expected string"
+    },
+    {
+      "tag": "Union",
+      "message": "Expected \"play\" | \"test\" | \"lint\" | \"configure\" | \"build\" | \"debug\"",
+      "members": [
+        { "type": 184, "literal": "play" },
+        { "type": 185, "literal": "test" },
+        { "type": 186, "literal": "lint" },
+        { "type": 187, "literal": "configure" },
+        { "type": 188, "literal": "build" },
+        { "type": 189, "literal": "debug" }
+      ]
+    },
+    { "tag": "Boolean", "message": "Expected boolean" },
+    { "tag": "Boolean", "message": "Expected boolean" },
+    { "tag": "Boolean", "message": "Expected boolean" },
+    { "tag": "Boolean", "message": "Expected boolean" },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        }
+      ],
+      "links": [{ "to": 1610, "convert": "trim" }],
+      "message": "Expected string"
+    },
+    {
+      "tag": "String",
+      "checks": [
+        {
+          "rule": "isMinLength",
+          "minLength": 1,
+          "message": "Expected a value with a length of at least 1"
+        }
+      ],
+      "message": "Expected string"
+    },
+    { "tag": "Boolean", "message": "Expected boolean" },
+    {
+      "tag": "Objects",
+      "message": "Expected object",
+      "fields": [{ "name": "account", "type": 1613, "plain": true }]
     },
     {
       "tag": "String",

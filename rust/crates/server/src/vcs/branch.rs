@@ -10,9 +10,9 @@ const MAX_UNTRACKED_FILES: usize = 5_000;
 const MAX_UNTRACKED_BYTES: u64 = 256 * 1024 * 1024;
 
 /// The base a client shows, and the full ref it stands for.
-struct Base {
-    shown: String,
-    reference: String,
+pub(super) struct Base {
+    pub shown: String,
+    pub reference: String,
 }
 
 impl Base {
@@ -25,18 +25,18 @@ impl Base {
 }
 
 impl Git<'_> {
-    fn has_ref(&self, reference: &str) -> Result<bool, GitError> {
+    pub(super) fn has_ref(&self, reference: &str) -> Result<bool, GitError> {
         self.is(
             "GitVcsDriver.showRef",
             &["show-ref", "--verify", "--quiet", reference],
         )
     }
 
-    fn has_branch(&self, name: &str) -> Result<bool, GitError> {
+    pub(super) fn has_branch(&self, name: &str) -> Result<bool, GitError> {
         self.has_ref(&format!("refs/heads/{name}"))
     }
 
-    fn config(&self, key: &str) -> Result<Option<String>, GitError> {
+    pub fn config(&self, key: &str) -> Result<Option<String>, GitError> {
         let found = self.run("GitVcsDriver.readConfigValue", &["config", "--get", key])?;
         let value = trim(&found.stdout);
         Ok((found.ok() && !value.is_empty()).then(|| value.to_owned()))
@@ -59,7 +59,7 @@ impl Git<'_> {
     }
 
     /// The branch a remote's HEAD names, if that branch still exists.
-    fn remote_default(&self, remote: &str) -> Result<Option<String>, GitError> {
+    pub(super) fn remote_default(&self, remote: &str) -> Result<Option<String>, GitError> {
         let head = format!("refs/remotes/{remote}/HEAD");
         let args = [
             "rev-parse",
@@ -86,7 +86,7 @@ impl Git<'_> {
     }
 
     /// A base named in full, or by its remote.
-    fn named_base(&self, name: &str) -> Result<Option<Base>, GitError> {
+    pub(super) fn named_base(&self, name: &str) -> Result<Option<Base>, GitError> {
         let reference = if name.starts_with("refs/heads/") || name.starts_with("refs/remotes/") {
             name.to_owned()
         } else if name.contains('/') && !name.starts_with("refs/") {
@@ -112,7 +112,12 @@ impl Git<'_> {
         Ok(short.filter(|_| found.ok()).map(Base::remote))
     }
 
-    fn base_of(&self, branch: &str) -> Result<Option<Base>, GitError> {
+    pub(super) fn base_of(
+        &self,
+        branch: &str,
+        // Whether the branch itself, as its remote has it, can be the base.
+        or_its_remote: bool,
+    ) -> Result<Option<Base>, GitError> {
         if let Some(configured) = self.config(&format!("branch.{branch}.t3-merge-base-ref"))?
             && configured.starts_with("refs/")
             && let Some(base) = self.named_base(&configured)?
@@ -175,10 +180,13 @@ impl Git<'_> {
             if name.is_empty() {
                 continue;
             }
-            if name == branch
-                && let Some(base) = self.tracked_base(branch)?
-            {
-                return Ok(Some(base));
+            if name == branch {
+                if !or_its_remote {
+                    continue;
+                }
+                if let Some(base) = self.tracked_base(branch)? {
+                    return Ok(Some(base));
+                }
             }
             if let Some(primary) = primary {
                 let base = Base::remote(&format!("{primary}/{name}"));
@@ -200,7 +208,7 @@ impl Git<'_> {
     fn merge_base(&self, branch: Option<&str>) -> Result<(Option<String>, String), GitError> {
         const OPERATION: &str = "GitVcsDriver.resolveReviewMergeBase";
         let from_head = || Ok((None, "HEAD".to_owned()));
-        let base = branch.and_then(|branch| self.base_of(branch).unwrap_or(None));
+        let base = branch.and_then(|branch| self.base_of(branch, true).unwrap_or(None));
         let Some(base) = base else {
             return from_head();
         };
@@ -238,27 +246,108 @@ impl Git<'_> {
         };
         let mut files = list(&["ls-files", "--others", "--exclude-standard", "-z", "--"])?;
         // Adding a file back would hide that its deletion is staged.
-        let deleted = list(&[
-            "diff",
-            "--cached",
-            "--no-renames",
-            "--name-only",
-            "--diff-filter=D",
-            "-z",
-            "HEAD",
-            "--",
-        ])
-        .unwrap_or_default();
-        let deleted: HashSet<String> = deleted.into_iter().collect();
+        let deleted = self.staged_deletions();
         files.retain(|file| {
-            let nested_without_commit = file.ends_with('/')
-                && !self
-                    .at(&format!("{}/{file}", self.cwd))
-                    .is(OPERATION, &["rev-parse", "--verify", "--quiet", "HEAD"])
-                    .unwrap_or(false);
-            !deleted.contains(file) && !nested_without_commit
+            !deleted.contains(file) && (!file.ends_with('/') || self.has_commit_in(file))
         });
         Ok(files)
+    }
+
+    /// git shows an untracked file once it is noted in an index, so it is
+    /// noted in a copy, which leaves the repository's own alone. `None` when a
+    /// file was gone before it could be noted.
+    fn noted(
+        &self,
+        files: &[String],
+        index: Option<&Path>,
+    ) -> Result<Option<TemporaryIndex>, GitError> {
+        const OPERATION: &str = "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.addUntracked";
+        let copy = TemporaryIndex::new();
+        let unreadable = |_| error(OPERATION, self.cwd, "Could not prepare the review index.");
+        std::fs::create_dir(&copy.folder).map_err(unreadable)?;
+        if let Some(index) = index.filter(|index| index.exists()) {
+            std::fs::copy(index, copy.file()).map_err(unreadable)?;
+        }
+        let mut args = HARDENED.to_vec();
+        args.extend([
+            "-c",
+            "core.splitIndex=false",
+            "-c",
+            "splitIndex.sharedIndexExpire=never",
+            "-c",
+            "core.preloadIndex=false",
+            "--literal-pathspecs",
+            "add",
+            "--sparse",
+            "--intent-to-add",
+            "--pathspec-from-file=-",
+            "--pathspec-file-nul",
+        ]);
+        let input = Input {
+            stdin: Some(format!("{}\0", files.join("\0"))),
+            index: Some(&copy.file()),
+            ..Input::default()
+        };
+        let added = self.run_with(OPERATION, &args, input)?;
+        Ok(added.ok().then_some(copy))
+    }
+
+    /// An index that also has some untracked files, and whether the largest
+    /// were left out. `None` when they cannot be told.
+    pub(super) fn index_with(
+        &self,
+        mut files: Vec<String>,
+        alone: bool,
+    ) -> Result<Option<(Option<TemporaryIndex>, bool)>, GitError> {
+        if files.len() > MAX_UNTRACKED_FILES {
+            return Ok(None);
+        }
+        if !alone {
+            let deleted = self.staged_deletions();
+            files.retain(|file| !deleted.contains(file));
+        }
+        let mut sized: Vec<(u64, String)> = (files.into_iter())
+            .filter(|file| !file.ends_with('/') || self.has_commit_in(file))
+            .filter_map(|file| {
+                let found = std::fs::symlink_metadata(Path::new(self.cwd).join(&file)).ok()?;
+                Some((if found.is_file() { found.len() } else { 0 }, file))
+            })
+            .collect();
+        sized.sort_by_key(|(size, _)| *size);
+        let (all, mut bytes) = (sized.len(), 0);
+        let fitting: Vec<String> = (sized.into_iter())
+            .map_while(|(size, file)| {
+                bytes += size;
+                (bytes <= MAX_UNTRACKED_BYTES).then_some(file)
+            })
+            .collect();
+        let omitted = fitting.len() < all;
+        if fitting.is_empty() {
+            return Ok(Some((None, omitted)));
+        }
+        let args = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
+        let own = self.check("GitVcsDriver.prepareReviewIndex", &args)?;
+        let own = own.stdout.strip_suffix('\n').unwrap_or(&own.stdout);
+        let noted = self.noted(&fitting, (!alone).then(|| Path::new(own)))?;
+        Ok(noted.map(|copy| (Some(copy), omitted)))
+    }
+
+    fn staged_deletions(&self) -> HashSet<String> {
+        let mut args = HARDENED.to_vec();
+        args.extend(["diff", "--cached", "--no-renames", "--name-only"]);
+        args.extend(["--diff-filter=D", "-z", "HEAD", "--"]);
+        let found = self.run("GitVcsDriver.review.stagedDeletions", &args);
+        let found = found.ok().filter(|found| found.ok()).unwrap_or_default();
+        found.stdout.split('\0').map(str::to_owned).collect()
+    }
+
+    /// A nested repository without a commit cannot be noted.
+    fn has_commit_in(&self, folder: &str) -> bool {
+        let folder = format!("{}/{folder}", self.cwd);
+        let args = ["rev-parse", "--verify", "--quiet", "HEAD"];
+        self.at(&folder)
+            .is("GitVcsDriver.review.nested", &args)
+            .unwrap_or(false)
     }
 
     /// Lines added and removed since the branch left its base, with
@@ -303,38 +392,14 @@ impl Git<'_> {
             return Err(failed("Untracked files are too large to count."));
         }
 
-        // git counts an untracked file once it is noted in an index, so it is
-        // noted in a copy, which leaves the repository's own alone.
-        let copy = (!files.is_empty()).then(TemporaryIndex::new);
-        if let Some(copy) = &copy {
-            let unreadable = |_| failed("Could not prepare the review index.");
-            std::fs::create_dir(&copy.folder).map_err(unreadable)?;
-            if index.exists() {
-                std::fs::copy(index, copy.file()).map_err(unreadable)?;
-            }
-            let mut args = HARDENED.to_vec();
-            args.extend([
-                "-c",
-                "core.splitIndex=false",
-                "-c",
-                "splitIndex.sharedIndexExpire=never",
-                "-c",
-                "core.preloadIndex=false",
-                "--literal-pathspecs",
-                "add",
-                "--sparse",
-                "--intent-to-add",
-                "--pathspec-from-file=-",
-                "--pathspec-file-nul",
-            ]);
-            let input = Input {
-                stdin: Some(format!("{}\0", files.join("\0"))),
-                index: Some(&copy.file()),
-            };
-            if !self.run_with(OPERATION, &args, input)?.ok() {
-                return Err(failed("Untracked files changed while they were counted."));
-            }
-        }
+        let copy = match files.is_empty() {
+            true => None,
+            false => Some(self.noted(&files, Some(index))?),
+        };
+        let copy = match copy {
+            Some(None) => return Err(failed("Untracked files changed while they were counted.")),
+            copy => copy.flatten(),
+        };
         let index = copy.as_ref().map(TemporaryIndex::file);
         let (added, removed) = numstat(self, &commit, index.as_deref())?
             .iter()
@@ -346,7 +411,7 @@ impl Git<'_> {
 }
 
 /// An index of its own folder, removed when the count is done.
-struct TemporaryIndex {
+pub(super) struct TemporaryIndex {
     folder: std::path::PathBuf,
 }
 
@@ -358,7 +423,7 @@ impl TemporaryIndex {
         }
     }
 
-    fn file(&self) -> std::path::PathBuf {
+    pub fn file(&self) -> std::path::PathBuf {
         self.folder.join("index")
     }
 }

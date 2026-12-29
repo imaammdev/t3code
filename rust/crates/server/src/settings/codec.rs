@@ -86,6 +86,7 @@ struct Link {
 enum Convert {
     Pass,
     Trim,
+    TrimAscii,
     Undefined,
     ModelSelection,
     OptionsArray,
@@ -172,8 +173,11 @@ enum Rule {
     IsFinite,
     IsGreaterThan,
     IsGreaterThanOrEqualTo,
+    IsLessThanOrEqualTo,
+    TurnRange,
     Pattern,
     NonBlank,
+    NonBlankAscii,
     UniqueHosts,
     CustomWords,
     IdleWithinSession,
@@ -208,6 +212,10 @@ static ACCOUNT_NAME: LazyLock<Regex> =
 type Problems = Vec<(String, String)>;
 /// `None` is a value that is absent, or `undefined`.
 type Parsed = Result<Option<Value>, Problems>;
+
+fn is_ascii_space(c: char) -> bool {
+    matches!(c, '\t'..='\r' | ' ')
+}
 
 fn told(problems: Problems) -> String {
     let lines = problems.into_iter().map(|(message, at)| match at.as_str() {
@@ -336,6 +344,10 @@ fn convert(how: &Convert, value: Option<Value>, fits: impl Fn(Value) -> Parsed) 
         Convert::Pass | Convert::Default(_) => Some(value),
         Convert::Trim => Some(match value {
             Value::String(text) => Value::from(js_trim(&text)),
+            other => other,
+        }),
+        Convert::TrimAscii => Some(match value {
+            Value::String(text) => Value::from(text.trim_matches(is_ascii_space)),
             other => other,
         }),
         Convert::Undefined => None,
@@ -575,8 +587,11 @@ fn holds(check: &Check, value: &Value) -> bool {
         Rule::IsFinite => number.is_finite(),
         Rule::IsGreaterThan => check.exclusive_minimum.is_none_or(|least| number > least),
         Rule::IsGreaterThanOrEqualTo => check.minimum.is_none_or(|least| number >= least),
+        Rule::IsLessThanOrEqualTo => check.maximum.is_none_or(|most| number <= most),
+        Rule::TurnRange => value["fromTurnCount"].as_f64() <= value["toTurnCount"].as_f64(),
         Rule::Pattern => PATTERNS[check.source.as_deref().expect("contract data")].is_match(text),
         Rule::NonBlank => !js_trim(text).is_empty(),
+        Rule::NonBlankAscii => !text.trim_matches(is_ascii_space).is_empty(),
         Rule::ReservedName => !RESERVED_NAMES.iter().any(|name| name == text),
         Rule::NotLocalHost => text != "local",
         Rule::AccountName => ACCOUNT_NAME.is_match(text),

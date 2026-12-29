@@ -1,12 +1,25 @@
-//! `subscribeVcsStatus`: a folder's git state when a client subscribes.
+//! Local git: a folder's status, its branches and worktrees, and the changes
+//! clients make to them.
 //!
-//! Read with the git commands and settings the original uses. It then keeps
-//! watching the folder and asks the remote's host about the branch; this does
-//! neither, so the answer leaves the remote half unknown.
+//! Read with the git commands and settings the original uses. The original
+//! also asks the remote's host for the branch's pull request; this does not.
 
+pub mod actions;
 mod branch;
-mod git;
+pub mod checkpoints;
+mod commit;
+mod container;
+mod fetch;
+pub mod git;
+pub mod identity;
+pub mod live;
+mod push;
+pub mod refs;
+mod remote;
+pub mod review;
 mod source_control;
+mod watched;
+pub mod worktree;
 
 #[cfg(test)]
 mod tests;
@@ -18,11 +31,12 @@ use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-use wire_rpc::{Failure, UnaryResult};
 
-use crate::contract_data::{CALLS, check_payload, strings, trimmed};
-use crate::paths;
+use crate::contract_data::{CALLS, strings};
 use git::{Git, GitError, HARDENED, Input, error, refused, trim};
+
+pub use container::is_worktree_container;
+pub use worktree::registered_worktree;
 
 /// One file's changed lines.
 struct Changes {
@@ -51,6 +65,36 @@ pub fn compare_names(a: &str, b: &str) -> Ordering {
     groups(a)
         .cmp(&groups(b))
         .then_with(|| places(a).cmp(&places(b)))
+}
+
+/// As `compare_names`, with digits in a row compared as one number.
+pub fn compare_names_with_numbers(a: &str, b: &str) -> Ordering {
+    let mut parts = [a, b].map(|text| {
+        let mut parts: Vec<(bool, String)> = Vec::new();
+        for letter in text.chars() {
+            let digit = letter.is_ascii_digit();
+            match parts.last_mut() {
+                Some((was_digit, part)) if *was_digit == digit => part.push(letter),
+                _ => parts.push((digit, letter.into())),
+            }
+        }
+        parts.into_iter()
+    });
+    loop {
+        let (a, b) = (parts[0].next(), parts[1].next());
+        let (Some(a), Some(b)) = (&a, &b) else {
+            return a.is_some().cmp(&b.is_some());
+        };
+        let order = if a.0 && b.0 {
+            let (a, b) = (a.1.trim_start_matches('0'), b.1.trim_start_matches('0'));
+            a.len().cmp(&b.len()).then_with(|| a.cmp(b))
+        } else {
+            compare_names(&a.1, &b.1)
+        };
+        if order.is_ne() {
+            return order;
+        }
+    }
 }
 
 fn is_binary_name(path: &str) -> bool {
@@ -84,7 +128,14 @@ fn numstat(git: &Git<'_>, commit: &str, index: Option<&Path>) -> Result<Vec<Chan
         // `git diff` would rewrite the repository's index; this does not.
         let mut args = HARDENED.to_vec();
         args.extend(["diff-index", "-M", "--numstat", "-z", commit, "--"]);
-        git.run_with(OPERATION, &args, Input { stdin: None, index })
+        git.run_with(
+            OPERATION,
+            &args,
+            Input {
+                index,
+                ..Input::default()
+            },
+        )
     };
     let mut found = read(commit)?;
     if !found.ok() && is_no_commit(&found.stderr) {
@@ -180,10 +231,78 @@ fn parse_status(stdout: &str) -> Entries {
     entries
 }
 
+pub enum Detected {
+    Repository,
+    None,
+    /// git's own settings place its files elsewhere.
+    Outside(&'static str),
+}
+
+/// Whether a folder is in the working tree of a repository.
+pub fn detect(git: &Git<'_>) -> Result<Detected, GitError> {
+    const OPERATION: &str = "GitVcsDriver.detectRepository";
+    let inside = match git.run(OPERATION, &["rev-parse", "--is-inside-work-tree"]) {
+        Err(error) if error.missing_folder => return Ok(Detected::None),
+        inside => inside?,
+    };
+    if inside.ok() && trim(&inside.stdout) == "true" {
+        return Ok(Detected::Repository);
+    }
+    if !inside.ok() {
+        return Ok(Detected::None);
+    }
+    let folder = git.run(OPERATION, &["rev-parse", "--absolute-git-dir"])?;
+    let folder = folder.stdout.strip_suffix('\n').unwrap_or(&folder.stdout);
+    let real = |path: &str| crate::paths::real(path).unwrap_or_else(|_| path.to_owned());
+    if crate::paths::is_within(&real(git.cwd), &real(folder)) {
+        return Ok(Detected::None);
+    }
+    Ok(Detected::Outside(
+        "Git reports that this directory is outside its work tree. Check core.worktree and the GIT_WORK_TREE environment variable.",
+    ))
+}
+
+impl Git<'_> {
+    /// What the branch's host calls a request to take its changes.
+    fn request_label(&self) -> String {
+        static GIT: LazyLock<Value> =
+            LazyLock::new(|| serde_json::from_str(contract::GIT_JSON).expect("git.json parses"));
+        let request = Request {
+            git: self.at(self.cwd),
+            with_branch_changes: false,
+        };
+        let remotes = self.remotes().unwrap_or_default();
+        let provider = request.provider(self.current_branch().unwrap_or(None).as_deref(), &remotes);
+        let kind = provider
+            .as_ref()
+            .and_then(|provider| provider["kind"].as_str());
+        let requests = &GIT["requests"];
+        let label = requests.get(kind.unwrap_or("unknown"));
+        let label = label.unwrap_or(&requests["unknown"]).as_str();
+        label.unwrap_or_default().to_owned()
+    }
+
+    /// Notes a branch's base for GitHub's own tool, where that is the host.
+    pub fn share_base(&self, branch: &str) {
+        let request = Request {
+            git: self.at(self.cwd),
+            with_branch_changes: false,
+        };
+        let remotes = self.remotes().unwrap_or_default();
+        let provider = request.provider(self.current_branch().unwrap_or(None).as_deref(), &remotes);
+        let base = self.config(&format!("branch.{branch}.t3-merge-base"));
+        if let (Some(provider), Ok(Some(base))) = (provider, base)
+            && provider["kind"] == "github"
+        {
+            let key = format!("branch.{branch}.gh-merge-base");
+            let _ = self.write_config("GitVcsDriver.writeConfigValue", &["config", &key, &base]);
+        }
+    }
+}
+
 struct Request<'a> {
     git: Git<'a>,
     with_branch_changes: bool,
-    omit_files: bool,
 }
 
 fn no_repository() -> Value {
@@ -359,24 +478,10 @@ impl Request<'_> {
         if let Some(root) = &root {
             working_tree.insert("rootPath".into(), root.as_str().into());
         }
-        if self.omit_files {
-            working_tree.insert("files".into(), json!([]));
-            working_tree.insert("filesOmitted".into(), true.into());
-            working_tree.insert("fileCount".into(), files.len().into());
-            if !files.is_empty() {
-                let list: Vec<Value> = files
-                    .iter()
-                    .map(|file| json!([file.path, file.added, file.removed]))
-                    .collect();
-                let digest = Sha256::digest(Value::from(list).to_string());
-                working_tree.insert("filesDigest".into(), hex::encode(digest)[..32].into());
-            }
-        } else {
-            let files = files.iter().map(|file| {
-                json!({ "path": file.path, "insertions": file.added, "deletions": file.removed })
-            });
-            working_tree.insert("files".into(), files.collect());
-        }
+        let files = files.iter().map(|file| {
+            json!({ "path": file.path, "insertions": file.added, "deletions": file.removed })
+        });
+        working_tree.insert("files".into(), files.collect());
         working_tree.insert("insertions".into(), added.into());
         working_tree.insert("deletions".into(), removed.into());
 
@@ -403,24 +508,44 @@ impl Request<'_> {
     }
 }
 
-/// The stream's opening item.
-pub fn status(state_dir: &Path, payload: &Value) -> UnaryResult {
-    check_payload("subscribeVcsStatus", payload)?;
-    let cwd = trimmed(payload, &["cwd"])?;
-    let real = paths::real(cwd).unwrap_or_else(|_| cwd.to_owned());
+/// The parts of a folder's status that need no remote.
+fn local_status(state_dir: &Path, cwd: &str, with_branch_changes: bool) -> Result<Value, GitError> {
     let request = Request {
         git: Git {
-            cwd: &real,
-            ceiling: state_dir.parent().unwrap_or(state_dir),
+            cwd,
+            ceiling: Some(state_dir.parent().unwrap_or(state_dir)),
         },
-        // A client that wants no remote state gets no comparison with it either.
-        with_branch_changes: payload["includeRemote"] != false,
-        omit_files: payload["omitWorkingTreeFiles"] == true,
+        with_branch_changes,
     };
-    let local = match request.local() {
-        Ok(local) => local,
-        Err(error) if error.missing_folder => no_repository(),
-        Err(error) => return Err(Failure::Fail(error.error)),
+    match request.local() {
+        Err(error) if error.missing_folder => Ok(no_repository()),
+        read => read,
+    }
+}
+
+/// A local status for a client that lists no files.
+fn without_files(local: &Value) -> Value {
+    let mut local = local.clone();
+    let Some(tree) = local["workingTree"].as_object_mut() else {
+        return local;
     };
-    Ok(json!({ "_tag": "snapshot", "local": local, "remote": null }))
+    let (insertions, deletions) = (
+        tree.shift_remove("insertions"),
+        tree.shift_remove("deletions"),
+    );
+    let files = tree.insert("files".into(), json!([])).unwrap_or_default();
+    let files = files.as_array().cloned().unwrap_or_default();
+    tree.insert("filesOmitted".into(), true.into());
+    tree.insert("fileCount".into(), files.len().into());
+    if !files.is_empty() {
+        let list = files
+            .iter()
+            .map(|file| json!([file["path"], file["insertions"], file["deletions"]]));
+        let digest = Sha256::digest(list.collect::<Value>().to_string());
+        tree.insert("filesDigest".into(), hex::encode(digest)[..32].into());
+    }
+    for (name, value) in [("insertions", insertions), ("deletions", deletions)] {
+        tree.insert(name.into(), value.unwrap_or_default());
+    }
+    local
 }

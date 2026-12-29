@@ -84,6 +84,14 @@ impl Settings {
         field(&self.0, key)
     }
 
+    pub fn git_fetch_interval(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(activity::git_fetch_interval(&self.0))
+    }
+
+    pub fn watching(&self) -> crate::presence::Rules {
+        activity::watching(&self.0)
+    }
+
     #[cfg(test)]
     pub fn of_file(text: &str) -> Self {
         let read = file::read(text);

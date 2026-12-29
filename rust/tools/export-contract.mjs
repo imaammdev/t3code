@@ -11,6 +11,7 @@ import * as NodeURL from "node:url";
 import { exportAuth } from "./export-auth.mjs";
 import { exportCleanup } from "./export-cleanup.mjs";
 import { exportCommands, PORTED_COMMANDS } from "./export-commands.mjs";
+import { exportGit } from "./export-git.mjs";
 import { exportLive } from "./export-live.mjs";
 import { exportSettings } from "./export-settings.mjs";
 import { exportThread } from "./export-thread.mjs";
@@ -734,6 +735,7 @@ if (rustFile) {
   const cleanupStatements = await exportCleanup({ effect, load, sourceOf, sqlLayerOver, write });
   const authStatements = await exportAuth({ effect, load, sourceOf, sqlLayerOver, write });
   const threadStatements = await exportThread({ effect, load, sourceOf, sqlLayerOver, write });
+  await exportGit({ load, sourceOf, write });
   exportLive({ sourceOf, write });
   await exportSettings({ effect, load, sourceOf, write });
   NodeFS.writeFileSync(

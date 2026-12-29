@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::auth::http::AuthDescriptor;
 use crate::auth::{now_millis, to_iso};
+use crate::commands::managed::ScratchRoot;
 use crate::keybindings::KeybindingsStore;
 use crate::settings::{Settings, SettingsClient, SettingsStore};
 use crate::ws::{MAX_ACK_WINDOW, ORCHESTRATION_PROTOCOL_VERSION};
@@ -35,6 +36,7 @@ pub struct Environment {
     /// The machine's name, asked of the OS once at startup.
     machine_label: String,
     auth: AuthDescriptor,
+    scratch: ScratchRoot,
     pub settings: Arc<SettingsStore>,
     pub keybindings: Arc<KeybindingsStore>,
 }
@@ -50,6 +52,7 @@ impl Environment {
         let cwd = std::env::current_dir().unwrap_or_default();
         let machine_label = machine_label(&cwd);
         Self {
+            scratch: ScratchRoot::of(&state_dir),
             state_dir,
             cwd,
             environment_id,
@@ -108,7 +111,7 @@ impl Environment {
         descriptor.insert(
             "capabilities".into(),
             json!({
-                "repositoryIdentity": false,
+                "repositoryIdentity": true,
                 "connectionProbe": true,
                 "accessTokenRenewal": true,
                 "sessionKeyPairing": true,
@@ -158,6 +161,9 @@ impl Environment {
         config.insert("settings".into(), settings.for_client(client));
         // `orchestration.subscribeShell` says when a client is up to date.
         config.insert("shellResumeCompletionMarker".into(), Value::from(true));
+        if let Ok(root) = self.scratch.get() {
+            config.insert("scratchWorkspaceRoot".into(), Value::from(root));
+        }
         config.insert("serverTime".into(), Value::from(to_iso(now_millis())));
         Value::Object(config)
     }
@@ -276,6 +282,7 @@ mod tests {
         };
         let owner = Arc::new(Ownership::of(state_dir));
         Environment {
+            scratch: ScratchRoot::of(state_dir),
             settings: Arc::new(SettingsStore::open(state_dir, owner.clone()).unwrap()),
             keybindings: Arc::new(KeybindingsStore::new(state_dir, owner)),
             state_dir: state_dir.to_owned(),
@@ -296,7 +303,7 @@ mod tests {
         assert_eq!(
             descriptor["capabilities"],
             json!({
-                "repositoryIdentity": false,
+                "repositoryIdentity": true,
                 "connectionProbe": true,
                 "accessTokenRenewal": true,
                 "sessionKeyPairing": true,

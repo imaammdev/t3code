@@ -1,0 +1,15 @@
+{
+  "limits": {
+    "trackedFolders": 128,
+    "ignoredFiles": 200,
+    "ignoreCheckChunk": 1000,
+    "trackedLookupFiles": 100,
+    "ignoreBatchCharacters": 16000,
+    "compareBytes": 8388608
+  },
+  "sql": {
+    "projectWorktrees": "SELECT DISTINCT\n          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.worktreePath') END AS \"worktreePath\",\n          project_id AS \"projectId\"\n        FROM orchestration_v2_projection_threads\n        WHERE deleted_at IS NULL\n          AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.worktreePath') END IS NOT NULL",
+    "threadWorktrees": "SELECT thread_id,\n          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.worktreePath') END AS worktree_path\n        FROM orchestration_v2_projection_threads\n        WHERE deleted_at IS NULL\n          \n          AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.worktreePath') END IS NOT NULL",
+    "taskFolderColumns": "root,\n    project_id AS \"projectId\",\n    project_root AS \"projectRoot\",\n    anchor,\n    project_path AS \"projectPath\",\n    project_is_worktree AS \"projectIsWorktree\",\n    repositories_json AS \"repositories\",\n    base_branch AS \"baseBranch\""
+  }
+}

@@ -4,7 +4,7 @@ use crate::shell::tests::{AT, State};
 const FILE: &str = "secret-00000000-0000-4000-8000-000000000000-docx";
 const OTHER_FILE: &str = "secret-00000000-0000-4000-8000-000000000001-docx";
 
-fn commands(state: &State) -> Commands {
+fn commands(state: &State) -> std::sync::Arc<Commands> {
     state.commands()
 }
 

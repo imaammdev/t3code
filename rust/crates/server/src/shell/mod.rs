@@ -16,10 +16,12 @@ mod trim;
 mod wire;
 
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
 use futures::stream::{self, Stream, StreamExt};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use tokio::sync::broadcast::{self, error::RecvError};
 use wire_rpc::{Failure, StreamItem};
 
 use follow::Follower;
@@ -33,7 +35,9 @@ pub(crate) use thread::{document, model_selection};
 pub(crate) use tools::{MAX_PARSED_BYTES, t3_tool, unwrap_result};
 pub use wire::WireOptions;
 
-use crate::live::{Hub, ShellInbox};
+use crate::identities::Found;
+use crate::live::{Hub, Overflow, ShellInbox};
+use changes::Change;
 
 pub(crate) type Object = Map<String, Value>;
 
@@ -172,6 +176,8 @@ struct Subscription {
     options: WireOptions,
     /// Send only the fields that changed.
     deltas: bool,
+    /// Names the repositories the client holds.
+    known_identities: Option<String>,
 }
 
 impl Subscription {
@@ -192,6 +198,9 @@ impl Subscription {
             },
             options: WireOptions::parse(payload),
             deltas: flag("acceptShellDeltas"),
+            known_identities: payload["knownProjectIdentities"]
+                .as_str()
+                .map(str::to_owned),
         }
     }
 }
@@ -206,6 +215,7 @@ pub fn subscribe(
     let opening = async move {
         // Before the rows are read, so that no change made meanwhile is missed.
         let inbox = hub.follow_shell();
+        let found = store.identities.follow();
         let mut follower = Follower::new(store.clone(), Subscription::parse(&payload));
         let open = move || {
             let opened = open(&store, &hub, &mut follower);
@@ -216,7 +226,7 @@ pub fn subscribe(
             Ok((opening, follower)) => {
                 let items = stream::iter(opening.items.into_iter().map(Ok));
                 match opening.stays_open {
-                    true => items.chain(follow_live(inbox, follower)).boxed(),
+                    true => items.chain(follow_live(inbox, found, follower)).boxed(),
                     false => items.boxed(),
                 }
             }
@@ -236,26 +246,74 @@ async fn blocking<T: Send + 'static>(
     }
 }
 
+/// Repositories found within a moment of each other are sent together.
+const FOUND_TOGETHER: usize = 64;
+const FOUND_WITHIN: Duration = Duration::from_millis(25);
+
+/// Waits in `all`, so that nothing is lost when a change comes first.
+async fn next_found(found: &mut broadcast::Receiver<Found>, all: &mut Vec<Found>) {
+    while all.is_empty() {
+        match found.recv().await {
+            Ok(one) => all.push(one),
+            // The next lookup tells what was missed.
+            Err(RecvError::Lagged(_)) => {}
+            Err(RecvError::Closed) => std::future::pending().await,
+        }
+    }
+    let ends = tokio::time::Instant::now() + FOUND_WITHIN;
+    while all.len() < FOUND_TOGETHER
+        && let Ok(Ok(one)) = tokio::time::timeout_at(ends, found.recv()).await
+    {
+        all.push(one);
+    }
+}
+
+enum News {
+    Changes(Result<Vec<Change>, Overflow>),
+    Found,
+}
+
 fn follow_live(
     inbox: Arc<ShellInbox>,
+    found: broadcast::Receiver<Found>,
     follower: Follower,
 ) -> impl Stream<Item = StreamItem> + Send {
-    stream::unfold(Some((inbox, follower)), |state| async move {
-        let (inbox, mut follower) = state?;
-        let message = "Failed while streaming the application shell";
-        let read = match inbox.next().await {
-            Ok(changes) => {
-                let read = move || follower.items(&changes).map(|items| (items, follower));
-                blocking(read, message).await
-            }
-            Err(overflow) => Err(failed(message, &ReadError::Document(overflow.to_string()))),
-        };
-        let (items, state) = match read {
-            Ok((items, follower)) => (items.into_iter().map(Ok).collect(), Some((inbox, follower))),
-            Err(failure) => (vec![Err(failure)], None),
-        };
-        Some((stream::iter(items), state))
-    })
+    stream::unfold(
+        Some((inbox, found, Vec::new(), follower)),
+        |state| async move {
+            let (inbox, mut found, mut together, mut follower) = state?;
+            let message = "Failed while streaming the application shell";
+            let news = tokio::select! {
+                changes = inbox.next() => News::Changes(changes),
+                () = next_found(&mut found, &mut together) => News::Found,
+            };
+            let read = match news {
+                News::Changes(Ok(changes)) => {
+                    let read = move || follower.items(&changes).map(|items| (items, follower));
+                    blocking(read, message).await
+                }
+                News::Found => {
+                    let together = std::mem::take(&mut together);
+                    let read = move || {
+                        let item = follower.found(together)?;
+                        Ok((item.into_iter().collect(), follower))
+                    };
+                    blocking(read, message).await
+                }
+                News::Changes(Err(overflow)) => {
+                    Err(failed(message, &ReadError::Document(overflow.to_string())))
+                }
+            };
+            let (items, state) = match read {
+                Ok((items, follower)) => (
+                    items.into_iter().map(Ok).collect(),
+                    Some((inbox, found, together, follower)),
+                ),
+                Err(failure) => (vec![Err(failure)], None),
+            };
+            Some((stream::iter(items), state))
+        },
+    )
     .flatten()
 }
 
@@ -282,18 +340,20 @@ fn open(store: &ShellStore, hub: &Hub, follower: &mut Follower) -> Result<Openin
                     stays_open: false,
                 });
             }
-            items.push(follower.snapshot()?);
+            items = follower.first_snapshot()?;
             follower.through = follower.covered();
         }
         Plan::Changes { through, changes } => {
             follower.subagents = store.active_subagents()?;
             follower.through = after;
-            items = follower.items(&changes)?;
+            items.extend(follower.known_repositories(through)?);
+            items.extend(follower.items(&changes)?);
             follower.through = through;
             caught_up = (after < through).then_some(through);
         }
         Plan::Events { through } => {
             follower.subagents = store.active_subagents()?;
+            items.extend(follower.known_repositories(through)?);
             if after < through {
                 let rows = store.replay_rows(after, through)?;
                 for batch in resume::batches(&rows, after, &mut follower.subagents)? {

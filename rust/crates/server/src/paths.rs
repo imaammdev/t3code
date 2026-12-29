@@ -101,6 +101,30 @@ pub fn is_server_internal(state_dir: &Path, file: &str) -> bool {
         || is_within(&file, "/dev/fd")
 }
 
+/// What Node says when a file operation fails.
+pub fn node_error(error: &std::io::Error, call: &str, file: Option<&str>) -> String {
+    let reason = match error.raw_os_error() {
+        Some(libc::ENOENT) => "ENOENT: no such file or directory",
+        Some(libc::ENOTDIR) => "ENOTDIR: not a directory",
+        Some(libc::EACCES) => "EACCES: permission denied",
+        Some(libc::EPERM) => "EPERM: operation not permitted",
+        Some(libc::ELOOP) => "ELOOP: too many symbolic links encountered",
+        Some(libc::ENAMETOOLONG) => "ENAMETOOLONG: name too long",
+        Some(libc::EISDIR) => "EISDIR: illegal operation on a directory",
+        Some(libc::EMFILE) => "EMFILE: too many open files",
+        Some(libc::EIO) => "EIO: i/o error",
+        Some(libc::EEXIST) => "EEXIST: file already exists",
+        Some(libc::ENOTEMPTY) => "ENOTEMPTY: directory not empty",
+        Some(libc::ENOSPC) => "ENOSPC: no space left on device",
+        Some(libc::EROFS) => "EROFS: read-only file system",
+        _ => "UNKNOWN: unknown error",
+    };
+    match file {
+        Some(file) => format!("{reason}, {call} '{file}'"),
+        None => format!("{reason}, {call}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

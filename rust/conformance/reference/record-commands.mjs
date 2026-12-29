@@ -53,12 +53,7 @@ const THREAD_WEB = {
 const MASKED = new Date(0).toISOString();
 const isNow = (at) => at >= started - 60_000 && at <= Date.now() + 1000;
 const steady = (value, key = "") => {
-  // The original reads repositories' identities with git and sends them once known.
-  if (key === "repositoryIdentity") return null;
-  if (Array.isArray(value))
-    return value
-      .filter((item) => item?.resolvedRepositoryIdentityRoots === undefined)
-      .map((item) => steady(item));
+  if (Array.isArray(value)) return value.map((item) => steady(item));
   if (value !== null && typeof value === "object")
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, steady(v, k)]));
   if (typeof value === "number") {

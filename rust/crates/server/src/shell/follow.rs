@@ -11,6 +11,7 @@ use super::store::Current;
 use super::{Object, ReadError, ShellStore, Subscription, trim, wire};
 use crate::auth::{EpochMillis, now_millis};
 use crate::events::limits;
+use crate::identities::Found;
 
 /// Where a client's walk from a row goes next: its parent, or nowhere once the
 /// row is one that lists show.
@@ -141,6 +142,20 @@ fn is_only_newer(previous: &Object, next: &Object) -> bool {
             .all(|(key, value)| key == "updatedAt" || next.get(key) == Some(value))
 }
 
+/// The folders among these that a project without a repository is in, or none.
+fn without_identity(snapshot: &Object, roots: Vec<String>) -> Vec<String> {
+    let projects = snapshot["projects"].as_array();
+    let is_named = |root: &String| {
+        let mut here = projects
+            .into_iter()
+            .flatten()
+            .filter(|project| project["workspaceRoot"] == **root)
+            .peekable();
+        here.peek().is_some() && here.all(|project| !project["repositoryIdentity"].is_null())
+    };
+    roots.into_iter().filter(|root| !is_named(root)).collect()
+}
+
 pub(super) struct Follower {
     store: Arc<ShellStore>,
     pub subscription: Subscription,
@@ -151,6 +166,8 @@ pub(super) struct Follower {
     covered: i64,
     chains: Option<Chains>,
     sent: SentRows,
+    /// The projects of each folder as the client was last told of its repository.
+    told: HashMap<String, Vec<Value>>,
 }
 
 impl Follower {
@@ -170,13 +187,96 @@ impl Follower {
             subagents: HashSet::new(),
             through: -1,
             covered: -1,
+            told: HashMap::new(),
         }
     }
 
     /// Reads the shell again and sends all of it.
     pub fn snapshot(&mut self) -> Result<Value, ReadError> {
+        let (snapshot, _) = self.store.snapshot_and_resolved(self.subscription.trims)?;
+        self.whole(snapshot)
+    }
+
+    /// The first snapshot, and one that names the folders without a repository,
+    /// where a client may still show one it kept.
+    pub fn first_snapshot(&mut self) -> Result<Vec<Value>, ReadError> {
+        let (snapshot, resolved) = self.store.snapshot_and_resolved(self.subscription.trims)?;
+        let mut projects = snapshot.clone();
+        for list in ["threads", "archivedThreads"] {
+            projects.insert(list.into(), json!([]));
+        }
+        let mut items = vec![self.whole(snapshot)?];
+        let unnamed = without_identity(&projects, resolved);
+        items.extend(self.repositories(projects, unnamed));
+        Ok(items)
+    }
+
+    /// The repositories a client that returns may not know of.
+    pub fn known_repositories(&mut self, sequence: i64) -> Result<Option<Value>, ReadError> {
+        let (projects, mut resolved) = self.store.only_projects(sequence)?;
+        let known = &self.subscription.known_identities;
+        if known.as_ref() == Some(&super::project_identities_digest(&projects)) {
+            resolved = without_identity(&projects, resolved);
+        }
+        Ok(self.repositories(projects, resolved))
+    }
+
+    /// The repositories git has just told.
+    pub fn found(&mut self, found: Vec<Found>) -> Result<Option<Value>, ReadError> {
+        let mut roots: Vec<String> = Vec::new();
+        let mut identities = HashMap::new();
+        for Found { root, identity } in found {
+            if !roots.contains(&root) {
+                roots.push(root.clone());
+            }
+            identities.insert(root, identity);
+        }
+        let projects = self.store.projects_of(&identities)?;
+        Ok(self.repositories(projects, roots))
+    }
+
+    /// A snapshot of only the projects in these folders, unless the client was
+    /// last sent the same.
+    fn repositories(&mut self, mut snapshot: Object, roots: Vec<String>) -> Option<Value> {
+        let mut unique: Vec<String> = Vec::new();
+        for root in roots {
+            if !unique.contains(&root) {
+                unique.push(root);
+            }
+        }
+        if unique.is_empty() {
+            return None;
+        }
+        let Some(Value::Array(mut projects)) = snapshot.shift_remove("projects") else {
+            return None;
+        };
+        projects.retain(|project| unique.iter().any(|root| project["workspaceRoot"] == **root));
+        let mut changed = false;
+        for root in &unique {
+            let of_root = projects.iter().filter(|one| one["workspaceRoot"] == **root);
+            let of_root: Vec<Value> = of_root.cloned().collect();
+            if self.told.get(root) != Some(&of_root) {
+                changed = true;
+                self.told.insert(root.clone(), of_root);
+            }
+        }
+        if !changed {
+            return None;
+        }
+        snapshot.insert("projects".into(), projects.into());
+        let options = self.subscription.options;
+        let (snapshot, ids) = wire::shorten(snapshot, options);
+        let mut item = Object::new();
+        item.insert("kind".into(), "snapshot".into());
+        item.insert("snapshot".into(), snapshot.into());
+        item.insert("resolvedRepositoryIdentityRoots".into(), unique.into());
+        wire::mark(&mut item, ids, options);
+        Some(item.into())
+    }
+
+    fn whole(&mut self, snapshot: Object) -> Result<Value, ReadError> {
+        self.told.clear();
         self.subagents = self.store.active_subagents()?;
-        let snapshot = self.store.snapshot(self.subscription.trims)?;
         self.covered = snapshot["snapshotSequence"].as_i64().unwrap_or(0);
         if let Some(chains) = &mut self.chains {
             chains.hold(&snapshot);
@@ -227,7 +327,8 @@ impl Follower {
         Ok(items)
     }
 
-    fn project(&self, change: &Changed, current: &mut Current) -> Value {
+    fn project(&mut self, change: &Changed, current: &mut Current) -> Value {
+        self.told.clear();
         let project = match change.deleted {
             true => None,
             false => current.projects.remove(&change.id),

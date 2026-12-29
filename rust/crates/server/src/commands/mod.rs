@@ -8,6 +8,7 @@
 mod cleanup;
 mod commit;
 mod delete;
+pub mod managed;
 mod opens;
 mod projects;
 mod threads;
@@ -24,6 +25,7 @@ use wire_rpc::Failure;
 use crate::auth::{EpochMillis, now_millis, to_iso};
 use crate::contract_data::{check_payload, js_trim};
 use crate::events::Events;
+use crate::identities::Identities;
 use crate::live::Hub;
 use crate::ownership::{NotOwned, Ownership};
 use crate::settings::{Settings, SettingsStore};
@@ -192,6 +194,9 @@ pub struct Commands {
     owner: Arc<Ownership>,
     settings: Arc<SettingsStore>,
     hub: Arc<Hub>,
+    identities: Arc<Identities>,
+    scratch: managed::ScratchRoot,
+    projects: projects::Projects,
     writer: Mutex<Option<Writer>>,
     /// Woken after a command, which may have left work to carry out.
     work: tokio::sync::Notify,
@@ -248,12 +253,16 @@ impl Commands {
         owner: Arc<Ownership>,
         settings: Arc<SettingsStore>,
         hub: Arc<Hub>,
+        identities: Arc<Identities>,
     ) -> Self {
         Self {
             state_dir: state_dir.to_owned(),
             owner,
             settings,
             hub,
+            identities,
+            projects: projects::Projects::default(),
+            scratch: managed::ScratchRoot::of(state_dir),
             writer: Mutex::new(None),
             work: tokio::sync::Notify::new(),
         }
@@ -292,6 +301,11 @@ impl Commands {
         Ok(answer)
     }
 
+    /// Reads with the writer, so that nothing changes meanwhile.
+    fn read<T>(&self, read: impl FnOnce(&Connection) -> Result<T, Refusal>) -> Result<T, Refusal> {
+        self.write(|database| Ok((Events::new(), read(database)?)))
+    }
+
     fn settings(&self) -> Settings {
         self.settings.get_or_careful()
     }
@@ -321,7 +335,7 @@ impl Commands {
     }
 
     /// `projects.mutate`.
-    pub fn mutate_project(&self, payload: &Value) -> Result<Value, Failure> {
+    pub fn mutate_project(self: &Arc<Self>, payload: &Value) -> Result<Value, Failure> {
         let payload = read_command(payload)?;
         projects::mutate(self, &payload)
     }

@@ -75,6 +75,23 @@ fn parse(url: &str) -> Option<Remote<'_>> {
     })
 }
 
+pub fn is_azure(hostname: &str) -> bool {
+    hostname == "dev.azure.com"
+        || hostname.ends_with(".dev.azure.com")
+        || hostname.ends_with(".visualstudio.com")
+}
+
+/// Whether the address belongs to a service this server knows.
+pub fn is_recognized(url: &str) -> bool {
+    recognize(url).is_some_and(|found| found["kind"] != "unknown")
+}
+
+/// The host a remote names, with its port and without.
+pub fn host_of(url: &str) -> Option<(String, String)> {
+    let remote = parse(url.trim())?;
+    Some((remote.host, remote.hostname))
+}
+
 /// The path a Bitbucket Data Center is served under, if this is one of its addresses.
 fn bitbucket_mount(path: &str) -> Option<&str> {
     static PAGE: LazyLock<Regex> = LazyLock::new(|| {
@@ -125,7 +142,7 @@ pub fn recognize(url: &str) -> Option<Value> {
         ("gitlab", "GitLab".into(), "https://gitlab.com".into())
     } else if hostname == "gitlab.com" || labelled("gitlab") {
         ("gitlab", named("gitlab.com", "GitLab"), secure)
-    } else if under("dev.azure.com") || hostname.ends_with(".visualstudio.com") {
+    } else if is_azure(hostname) {
         ("azure-devops", "Azure DevOps".into(), secure)
     } else if under("bitbucket.org") {
         let base = "https://bitbucket.org";

@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use wire_rpc::{Failure, UnaryResult};
 
 use crate::contract_data::{check_payload, trimmed};
-use crate::paths::{self, is_network, is_within, resolve, within_root};
+use crate::paths::{self, is_network, is_within, node_error, resolve, within_root};
 
 const MAX_BYTES: u64 = 1024 * 1024;
 
@@ -272,29 +272,9 @@ impl Request<'_> {
     }
 }
 
-/// What Node says when a file operation fails.
-fn node_error(error: &std::io::Error, call: &str, file: Option<&str>) -> String {
-    let reason = match error.raw_os_error() {
-        Some(libc::ENOENT) => "ENOENT: no such file or directory",
-        Some(libc::ENOTDIR) => "ENOTDIR: not a directory",
-        Some(libc::EACCES) => "EACCES: permission denied",
-        Some(libc::EPERM) => "EPERM: operation not permitted",
-        Some(libc::ELOOP) => "ELOOP: too many symbolic links encountered",
-        Some(libc::ENAMETOOLONG) => "ENAMETOOLONG: name too long",
-        Some(libc::EISDIR) => "EISDIR: illegal operation on a directory",
-        Some(libc::EMFILE) => "EMFILE: too many open files",
-        Some(libc::EIO) => "EIO: i/o error",
-        _ => "UNKNOWN: unknown error",
-    };
-    match file {
-        Some(file) => format!("{reason}, {call} '{file}'"),
-        None => format!("{reason}, {call}"),
-    }
-}
-
 /// UTF-8 text without its byte order mark, or nothing when it is not text. A
 /// character split by the read limit is dropped.
-fn text(bytes: &[u8], truncated: bool) -> Option<String> {
+pub(crate) fn text(bytes: &[u8], truncated: bool) -> Option<String> {
     if bytes.contains(&0) {
         return None;
     }

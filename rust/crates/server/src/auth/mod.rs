@@ -37,6 +37,10 @@ pub fn now_millis() -> EpochMillis {
 
 /// Formats a timestamp the way JavaScript's `toISOString` does, which is how
 /// timestamps are stored in the database and sent to clients.
+pub fn now_iso() -> String {
+    to_iso(now_millis())
+}
+
 pub fn to_iso(millis: EpochMillis) -> String {
     let format =
         format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z");

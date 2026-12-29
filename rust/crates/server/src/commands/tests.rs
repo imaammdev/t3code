@@ -28,15 +28,15 @@ fn defect(outcome: Result<Value, Failure>) -> String {
 }
 
 impl State {
-    pub(crate) fn commands(&self) -> Commands {
+    pub(crate) fn commands(&self) -> Arc<Commands> {
         self.commands_with(Arc::default())
     }
 
-    pub(crate) fn commands_with(&self, hub: Arc<Hub>) -> Commands {
+    pub(crate) fn commands_with(&self, hub: Arc<Hub>) -> Arc<Commands> {
         let path = self.directory.path();
         let owner = Arc::new(Ownership::of(path));
         let settings = Arc::new(SettingsStore::open(path, owner.clone()).unwrap());
-        Commands::new(path, owner, settings, hub)
+        Arc::new(Commands::new(path, owner, settings, hub, Arc::default()))
     }
 
     fn all(&self, sql: &str) -> Vec<Object> {

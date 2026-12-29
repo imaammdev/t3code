@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::patch::{deep_merge, object};
 use super::{Document, RULES, field};
+use crate::presence::Rules;
 
 const INTERVALS: [&str; 2] = ["automaticGitFetchInterval", "providerHealthRefreshInterval"];
 
@@ -93,6 +94,21 @@ fn of(settings: &Document) -> Value {
         "baseProfile": base_profile(activity),
         "overrides": resolve(activity),
     }))
+}
+
+/// Milliseconds between fetches of a branch that is watched, 0 for never.
+pub fn git_fetch_interval(settings: &Document) -> u64 {
+    let interval = &resolve(&of(settings))["automaticGitFetchInterval"];
+    interval.as_f64().unwrap_or(30_000.0) as u64
+}
+
+/// Which clients count as looking at something.
+pub fn watching(settings: &Document) -> Rules {
+    let activity = of(settings);
+    Rules {
+        hidden: base_profile(&activity) == "performance",
+        pause_on_low_power: resolve(&activity)["pauseWhenClientLowPower"] == true,
+    }
 }
 
 /// The four activity settings after `patch`, whose own keys for them are taken out.

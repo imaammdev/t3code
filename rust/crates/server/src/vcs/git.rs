@@ -2,14 +2,17 @@
 
 use std::io::{ErrorKind, Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
+use regex::{Regex, RegexBuilder};
 use serde_json::{Value, json};
 
 /// Ends a read that waits on a dead mount or a hung filter.
 const TIMEOUT: Duration = Duration::from_secs(30);
-const MAX_OUTPUT_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 
 /// Variables that would point git at another repository than the folder's own.
 const REDIRECTS: [&str; 6] = [
@@ -38,10 +41,13 @@ pub const HARDENED: [&str; 4] = [
     "core.untrackedCache=false",
 ];
 
+#[derive(Debug, Default)]
 pub struct Output {
     pub code: i32,
     pub stdout: String,
     pub stderr: String,
+    /// More was printed than was asked for.
+    pub truncated: bool,
 }
 
 impl Output {
@@ -96,16 +102,249 @@ pub fn refused(
     }
 }
 
+/// Failures the original tells apart by what git printed.
+struct Rules {
+    reasons: Vec<(Regex, String)>,
+    checkout: Vec<(Regex, String)>,
+    pull: Vec<(Regex, String)>,
+    fetch: Vec<(Regex, String)>,
+    ref_lock: Vec<(Regex, String)>,
+    ref_move: Vec<(Regex, String)>,
+    details: Value,
+}
+
+static RULES: LazyLock<Rules> = LazyLock::new(|| {
+    let git: Value = serde_json::from_str(contract::GIT_JSON).expect("git.json parses");
+    let rules = |name: &str| {
+        let text = |rule: &Value, field: &str| rule[field].as_str().unwrap_or_default().to_owned();
+        let rules = git[name].as_array().into_iter().flatten();
+        rules
+            .map(|rule| {
+                let flags = text(rule, "flags");
+                let pattern = RegexBuilder::new(&text(rule, "pattern"))
+                    .case_insensitive(flags.contains('i'))
+                    .multi_line(flags.contains('m'))
+                    .build()
+                    .expect("a valid pattern");
+                (pattern, text(rule, "value"))
+            })
+            .collect()
+    };
+    Rules {
+        reasons: rules("reasons"),
+        checkout: rules("checkout"),
+        pull: rules("pull"),
+        fetch: rules("fetch"),
+        ref_lock: rules("refLock"),
+        ref_move: rules("refMove"),
+        details: git["reasonDetails"].clone(),
+    }
+});
+
+pub enum Rule {
+    Checkout,
+    Pull,
+    Fetch,
+    RefLock,
+    RefMove,
+}
+
+/// The message for a failure git printed, if it is a known one.
+pub fn told(rule: Rule, stderr: &str) -> Option<&'static str> {
+    let rules = match rule {
+        Rule::Checkout => &RULES.checkout,
+        Rule::Pull => &RULES.pull,
+        Rule::Fetch => &RULES.fetch,
+        Rule::RefLock => &RULES.ref_lock,
+        Rule::RefMove => &RULES.ref_move,
+    };
+    let found = rules.iter().find(|(pattern, _)| pattern.is_match(stderr));
+    found.map(|(_, message)| message.as_str())
+}
+
+pub fn reason_detail(reason: &str) -> Option<&'static str> {
+    RULES.details[reason].as_str()
+}
+
+/// Why git refused, told from its own messages and not from a hook's.
+pub fn reason(stderr: &str) -> Option<&'static str> {
+    static COLOR: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new("\u{1b}\\[[0-9;]*m").expect("a valid pattern"));
+    static DIAGNOSTIC: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"^(?:fatal|error):|^!\s|^\s+!\s",
+            r"|(?i:Permission denied \((?:publickey|password|keyboard-interactive)",
+            r"|Permission denied, please try again|Host key verification failed)",
+        ))
+        .expect("a valid pattern")
+    });
+    static NO_COMMIT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?im)^error: .+(?:, not a commit|expected commit type)")
+            .expect("a valid pattern")
+    });
+    let plain = COLOR.replace_all(stderr, "");
+    let lines: Vec<&str> = plain
+        .lines()
+        .filter(|line| !line.starts_with("remote:") && DIAGNOSTIC.is_match(line))
+        .collect();
+    let said = lines.join("\n");
+    if said.is_empty() {
+        return None;
+    }
+    let lower = said.to_lowercase();
+    if lower.contains("not a git repository")
+        || lower.contains("gitfile does not point to a valid repository")
+    {
+        return Some("not_a_repository");
+    }
+    let mut reasons = RULES.reasons.iter();
+    let found = reasons.find(|(pattern, reason)| {
+        pattern.is_match(&said) && !(reason == "ref_not_found" && NO_COMMIT.is_match(&said))
+    });
+    found.map(|(_, reason)| reason.as_str())
+}
+
+/// The error for a command that failed, with what can be done about it.
+pub fn failed(
+    operation: &str,
+    cwd: &str,
+    args: &[&str],
+    output: &Output,
+    detail: Option<&str>,
+) -> GitError {
+    let reason = reason(&output.stderr);
+    let known = reason.and_then(|reason| RULES.details[reason].as_str());
+    let detail = detail
+        .or(known)
+        .unwrap_or("Git command exited with a non-zero status.");
+    let mut failure = refused(operation, cwd, args, output, detail);
+    if let (Some(reason), Some(fields)) = (reason, failure.error.as_object_mut()) {
+        fields.insert("reason".into(), reason.into());
+    }
+    failure
+}
+
 #[derive(Default)]
 pub struct Input<'a> {
     pub stdin: Option<String>,
     pub index: Option<&'a Path>,
+    pub timeout: Option<Duration>,
+    /// Keeps this many bytes of what git prints and ends it there.
+    pub keep: Option<usize>,
+    pub env: &'a [(&'a str, &'a str)],
+}
+
+/// Why a program gave no answer.
+pub enum Stopped {
+    NotStarted(std::io::Error),
+    TimedOut,
+    TooMuch,
+}
+
+/// Runs a program to its end, or to the first limit it reaches.
+pub fn execute(
+    command: &mut Command,
+    stdin: Option<String>,
+    timeout: Duration,
+    keep: Option<usize>,
+) -> Result<Output, Stopped> {
+    let mut child = command
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(Stopped::NotStarted)?;
+    let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+    let (Some(stdout), Some(stderr)) = (pipes.1, pipes.2) else {
+        return Err(Stopped::TimedOut);
+    };
+    let deadline = Instant::now() + timeout;
+    let enough = AtomicBool::new(false);
+    let (stdout, stderr, code) = std::thread::scope(|scope| {
+        let stdout = scope.spawn(|| read(stdout, keep, &enough));
+        let stderr = scope.spawn(|| read(stderr, keep, &AtomicBool::new(false)));
+        if let (Some(mut pipe), Some(text)) = (pipes.0, stdin) {
+            // git may exit before it has read everything.
+            scope.spawn(move || drop(pipe.write_all(text.as_bytes())));
+        }
+        let code = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status.code(),
+                Ok(None) if enough.load(Relaxed) => {
+                    end(&mut child);
+                    break Some(0);
+                }
+                Ok(None) if Instant::now() < deadline => {}
+                _ => {
+                    end(&mut child);
+                    break None;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        (stdout.join().ok(), stderr.join().ok(), code)
+    });
+    let code = code.ok_or(Stopped::TimedOut)?;
+    let (Some(Some(stdout)), Some(Some(stderr))) = (stdout, stderr) else {
+        return Err(Stopped::TooMuch);
+    };
+    Ok(Output {
+        code: if stdout.1 { 0 } else { code },
+        truncated: stdout.1,
+        stdout: stdout.0,
+        stderr: stderr.0,
+    })
+}
+
+/// Asks a program to end, so that git removes its locks, then makes it.
+pub(super) fn end(child: &mut Child) {
+    // SAFETY: the child has not been waited for, so the id is still its own.
+    unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < deadline {
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Everything a pipe holds, or nothing when it is too much. The rest is still
+/// drained, so the program can end.
+fn read(mut pipe: impl Read, keep: Option<usize>, enough: &AtomicBool) -> Option<(String, bool)> {
+    let limit = keep.unwrap_or(MAX_OUTPUT_BYTES);
+    let mut bytes = Vec::new();
+    let mut head = pipe.by_ref().take(limit as u64 + 1);
+    head.read_to_end(&mut bytes).ok()?;
+    let more = bytes.len() > limit;
+    if more {
+        enough.store(keep.is_some(), Relaxed);
+        std::io::copy(&mut pipe, &mut std::io::sink()).ok()?;
+        keep?;
+        bytes.truncate(limit);
+    }
+    Some((text(&bytes, more), more))
+}
+
+/// What git printed. A cut can fall inside a letter, which is then left out.
+pub(super) fn text(bytes: &[u8], cut: bool) -> String {
+    let whole = match std::str::from_utf8(bytes) {
+        Err(error) if cut && error.error_len().is_none() => &bytes[..error.valid_up_to()],
+        _ => bytes,
+    };
+    String::from_utf8_lossy(whole).into_owned()
 }
 
 pub struct Git<'a> {
     pub cwd: &'a str,
     /// Repositories around the server's own files are not looked for.
-    pub ceiling: &'a Path,
+    pub ceiling: Option<&'a Path>,
 }
 
 impl Git<'_> {
@@ -117,7 +356,7 @@ impl Git<'_> {
         }
     }
 
-    fn command(&self, args: &[&str]) -> Command {
+    pub(super) fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new("git");
         command.args(args).current_dir(self.cwd);
         for name in REDIRECTS {
@@ -136,11 +375,14 @@ impl Git<'_> {
             command.env(format!("GIT_CONFIG_VALUE_{index}"), value);
         }
         command.env("GIT_CONFIG_COUNT", (first + CONFIG.len()).to_string());
-        let mut ceilings = self.ceiling.to_string_lossy().into_owned();
-        if let Some(more) = inherited("GIT_CEILING_DIRECTORIES").filter(|more| !more.is_empty()) {
-            ceilings = format!("{ceilings}:{more}");
+        if let Some(ceiling) = self.ceiling {
+            let mut ceilings = ceiling.to_string_lossy().into_owned();
+            if let Some(more) = inherited("GIT_CEILING_DIRECTORIES").filter(|more| !more.is_empty())
+            {
+                ceilings = format!("{ceilings}:{more}");
+            }
+            command.env("GIT_CEILING_DIRECTORIES", ceilings);
         }
-        command.env("GIT_CEILING_DIRECTORIES", ceilings);
         command.env("GIT_OPTIONAL_LOCKS", "0");
         // Answers are told apart by their text, so it must not be translated.
         command.env("LANGUAGE", "C");
@@ -161,65 +403,46 @@ impl Git<'_> {
         if let Some(index) = input.index {
             command.env("GIT_INDEX_FILE", index);
         }
-        let stdin = if input.stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        };
-        let started = command
-            .stdin(stdin)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn();
-        let mut child = started.map_err(|cause| GitError {
-            missing_folder: matches!(cause.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
-                && !Path::new(self.cwd).is_dir(),
-            ..error(operation, self.cwd, "Failed to start git.")
-        })?;
-        let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-        let (Some(stdout), Some(stderr)) = (pipes.1, pipes.2) else {
-            return Err(error(operation, self.cwd, "Failed to read from git."));
-        };
-        let deadline = Instant::now() + TIMEOUT;
-        let (stdout, stderr, code) = std::thread::scope(|scope| {
-            let stdout = scope.spawn(|| read(stdout));
-            let stderr = scope.spawn(|| read(stderr));
-            if let (Some(mut pipe), Some(text)) = (pipes.0, input.stdin) {
-                // git may exit before it has read everything.
-                scope.spawn(move || drop(pipe.write_all(text.as_bytes())));
-            }
-            let code = loop {
-                match child.try_wait() {
-                    Ok(Some(status)) => break status.code(),
-                    Ok(None) if Instant::now() < deadline => {}
-                    _ => {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        break None;
-                    }
-                }
-                std::thread::sleep(Duration::from_millis(1));
+        command.envs(input.env.iter().copied());
+        let timeout = input.timeout.unwrap_or(TIMEOUT);
+        execute(&mut command, input.stdin, timeout, input.keep).map_err(|stopped| {
+            let (detail, missing_folder) = match stopped {
+                Stopped::NotStarted(cause) => (
+                    "Failed to spawn Git process.",
+                    matches!(cause.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+                        && !Path::new(self.cwd).is_dir(),
+                ),
+                Stopped::TimedOut => ("Git command timed out.", false),
+                Stopped::TooMuch => ("Git output exceeded its limit.", false),
             };
-            (
-                stdout.join().unwrap_or(None),
-                stderr.join().unwrap_or(None),
-                code,
-            )
-        });
-        let Some(code) = code else {
-            return Err(error(operation, self.cwd, "git did not finish."));
-        };
-        match (stdout, stderr) {
-            (Some(stdout), Some(stderr)) => Ok(Output {
-                code,
-                stdout,
-                stderr,
-            }),
-            _ => Err(error(
-                operation,
-                self.cwd,
-                "git printed more than can be read.",
-            )),
+            let mut failure = error(operation, self.cwd, detail);
+            if let Some(fields) = failure.error.as_object_mut() {
+                fields.insert("argumentCount".into(), args.len().into());
+            }
+            GitError {
+                missing_folder,
+                ..failure
+            }
+        })
+    }
+
+    /// Runs git and takes any exit but 0 for a failure.
+    pub fn check(&self, operation: &str, args: &[&str]) -> Result<Output, GitError> {
+        self.check_with(operation, args, Input::default(), None)
+    }
+
+    pub fn check_with(
+        &self,
+        operation: &str,
+        args: &[&str],
+        input: Input<'_>,
+        detail: Option<&str>,
+    ) -> Result<Output, GitError> {
+        let output = self.run_with(operation, args, input)?;
+        if output.ok() {
+            Ok(output)
+        } else {
+            Err(failed(operation, self.cwd, args, &output, detail))
         }
     }
 
@@ -227,18 +450,6 @@ impl Git<'_> {
     pub fn is(&self, operation: &str, args: &[&str]) -> Result<bool, GitError> {
         Ok(self.run(operation, args)?.ok())
     }
-}
-
-/// Everything a pipe holds, or nothing when it is too much. The rest is still
-/// drained, so the program can end.
-fn read(mut pipe: impl Read) -> Option<String> {
-    let mut bytes = Vec::new();
-    pipe.by_ref()
-        .take(MAX_OUTPUT_BYTES)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    let more = std::io::copy(&mut pipe, &mut std::io::sink()).ok()?;
-    (more == 0).then(|| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Trims what git pads its lines with, and no other whitespace a name may hold.

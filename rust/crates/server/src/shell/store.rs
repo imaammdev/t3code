@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params_from_iter};
@@ -15,6 +15,7 @@ use super::thread::Rows;
 use super::{CONTRACT, Cursor, Object, Trims, thread, trim};
 use crate::auth::now_millis;
 use crate::events::pruned_through;
+use crate::identities::Identities;
 
 #[derive(Debug)]
 pub enum ReadError {
@@ -172,6 +173,14 @@ pub struct ShellStore {
     /// Opened on first use and kept, so a server started before its database
     /// exists still finds it. Never writes.
     connection: Mutex<Option<Connection>>,
+    pub identities: Arc<Identities>,
+}
+
+/// Projects, and the folders whose repository git has told.
+#[derive(Default)]
+pub(crate) struct Projects {
+    pub rows: Vec<Value>,
+    pub resolved: Vec<String>,
 }
 
 impl ShellStore {
@@ -179,6 +188,7 @@ impl ShellStore {
         Self {
             path: state_dir.join("statev2.sqlite"),
             connection: Mutex::new(None),
+            identities: Arc::default(),
         }
     }
 
@@ -201,6 +211,63 @@ impl ShellStore {
         };
         let transaction = connection.transaction()?;
         read(&transaction)
+    }
+
+    /// The project as clients read it, with the repository known so far.
+    pub(crate) fn project(&self, row: &Object) -> Result<Value, ReadError> {
+        let mut shell = project_shell(row)?;
+        let root = row["workspaceRoot"].as_str().unwrap_or_default();
+        shell["repositoryIdentity"] = self.identities.available(root).identity;
+        Ok(shell)
+    }
+
+    fn projects(&self, rows: &[Object]) -> Result<Projects, ReadError> {
+        let mut projects = Projects::default();
+        for row in rows {
+            let mut shell = project_shell(row)?;
+            let root = row["workspaceRoot"].as_str().unwrap_or_default();
+            let known = self.identities.available(root);
+            shell["repositoryIdentity"] = known.identity;
+            if known.resolved {
+                projects.resolved.push(root.to_owned());
+            }
+            projects.rows.push(shell);
+        }
+        Ok(projects)
+    }
+
+    /// Every active project by its row, without its repository.
+    pub(crate) fn project_rows(&self) -> Result<Vec<Value>, ReadError> {
+        let rows = self.read(|connection| Ok(run(connection, &QUERIES.projects, &[])?))?;
+        rows.iter().map(project_shell).collect()
+    }
+
+    /// Every active project, as a snapshot without threads.
+    pub(super) fn only_projects(&self, sequence: i64) -> Result<(Object, Vec<String>), ReadError> {
+        let rows = self.read(|connection| Ok(run(connection, &QUERIES.projects, &[])?))?;
+        let projects = self.projects(&rows)?;
+        Ok((snapshot_of(sequence, projects.rows), projects.resolved))
+    }
+
+    /// The projects in folders whose repository was just told.
+    pub(super) fn projects_of(
+        &self,
+        identities: &HashMap<String, Value>,
+    ) -> Result<Object, ReadError> {
+        let (rows, sequence) = self.read(|connection| {
+            let rows = run(connection, &QUERIES.projects, &[])?;
+            Ok((rows, latest_sequence(connection)?))
+        })?;
+        let mut projects = Vec::new();
+        for row in &rows {
+            let root = row["workspaceRoot"].as_str().unwrap_or_default();
+            if let Some(identity) = identities.get(root) {
+                let mut shell = project_shell(row)?;
+                shell["repositoryIdentity"] = identity.clone();
+                projects.push(shell);
+            }
+        }
+        Ok(snapshot_of(sequence, projects))
     }
 
     /// What decides whether a client at `cursor` can go on from there.
@@ -295,13 +362,21 @@ impl ShellStore {
             archived: archived.into_iter().collect(),
             projects: projects
                 .iter()
-                .map(|row| project_shell(row).map(|shell| (of(&shell["id"]), shell)))
+                .map(|row| self.project(row).map(|shell| (of(&shell["id"]), shell)))
                 .collect::<Result<_, _>>()?,
         })
     }
 
     /// Every active thread and project, less what `trims` leaves out.
     pub fn snapshot(&self, trims: Trims) -> Result<Object, ReadError> {
+        Ok(self.snapshot_and_resolved(trims)?.0)
+    }
+
+    /// The same, with the folders whose repository git has told.
+    pub(super) fn snapshot_and_resolved(
+        &self,
+        trims: Trims,
+    ) -> Result<(Object, Vec<String>), ReadError> {
         let (selection, rows, projects, sequence, log) = self.read(|connection| {
             let selection = if trims.idle_subagents || trims.older_settled {
                 let index = run(connection, &QUERIES.index, &[])?;
@@ -322,10 +397,7 @@ impl ShellStore {
         let older_settled = selection
             .map(|selection| selection.trim(&mut threads, trims, sequence, now_millis()))
             .unwrap_or_default();
-        let projects = projects
-            .iter()
-            .map(project_shell)
-            .collect::<Result<Vec<_>, _>>()?;
+        let projects = self.projects(&projects)?;
 
         let mut snapshot = Object::new();
         snapshot.insert("schemaVersion".into(), CONTRACT.schema_version.clone());
@@ -338,11 +410,11 @@ impl ShellStore {
         if let Some(log) = log {
             snapshot.insert("eventLogId".into(), log.into());
         }
-        snapshot.insert("projects".into(), projects.into());
+        snapshot.insert("projects".into(), projects.rows.into());
         if let Some(older_settled) = older_settled {
             snapshot.insert("olderSettled".into(), older_settled);
         }
-        Ok(snapshot)
+        Ok((snapshot, projects.resolved))
     }
 
     /// The active threads that share a root with one of them.
@@ -352,6 +424,22 @@ impl ShellStore {
             Ok((rows, latest_sequence(connection)?))
         })?;
         Ok(listing(sequence, thread::shells(rows)?))
+    }
+
+    /// Threads with a run under way. Archiving one does not stop its run.
+    pub fn working(&self) -> Result<Vec<Object>, ReadError> {
+        let (active, archived) = self.read(|connection| {
+            Ok((
+                read_threads(connection, Which::Active)?,
+                read_threads(connection, Which::Archived)?,
+            ))
+        })?;
+        let mut threads = thread::shells(active)?;
+        threads.extend(thread::shells(archived)?);
+        threads.retain(|thread| {
+            (thread.get("activityRunStatus")).is_some_and(|status| !status.is_null())
+        });
+        Ok(threads)
     }
 
     /// Every archived thread, with the projects.
@@ -366,13 +454,7 @@ impl ShellStore {
         let mut archive = Object::new();
         archive.insert("schemaVersion".into(), CONTRACT.schema_version.clone());
         archive.insert("snapshotSequence".into(), sequence.into());
-        archive.insert(
-            "projects".into(),
-            projects
-                .iter()
-                .map(project_shell)
-                .collect::<Result<_, _>>()?,
-        );
+        archive.insert("projects".into(), self.projects(&projects)?.rows.into());
         let threads = thread::shells(rows)?;
         archive.insert(
             "threads".into(),
@@ -587,6 +669,16 @@ fn read_threads(connection: &Connection, which: Which) -> Result<Rows, ReadError
     })
 }
 
+fn snapshot_of(sequence: i64, projects: Vec<Value>) -> Object {
+    let mut snapshot = Object::new();
+    snapshot.insert("schemaVersion".into(), CONTRACT.schema_version.clone());
+    snapshot.insert("snapshotSequence".into(), sequence.into());
+    snapshot.insert("projects".into(), projects.into());
+    snapshot.insert("threads".into(), json!([]));
+    snapshot.insert("archivedThreads".into(), json!([]));
+    snapshot
+}
+
 /// The newest event a shell can show.
 pub(crate) fn latest_sequence(connection: &Connection) -> Result<i64, rusqlite::Error> {
     connection.query_row(
@@ -655,7 +747,7 @@ pub(crate) fn project_shell(row: &Object) -> Result<Value, ReadError> {
     for field in CONTRACT.project_fields.keys() {
         let value = match field.as_str() {
             "id" => row["projectId"].clone(),
-            // Reading a repository's identity from git is not ported.
+            // Git tells this, not the row.
             "repositoryIdentity" => Value::Null,
             "hasCustomTitle" | "autoPull" => (row[field] == 1).into(),
             "defaultModelSelection" => thread::model_selection(&parsed(field)?),

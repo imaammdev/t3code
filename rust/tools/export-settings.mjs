@@ -7,6 +7,8 @@ import { exportSettingsCases } from "./export-settings-cases.mjs";
 /** Each conversion is recognised by its source, so a new one stops the export. */
 const CONVERSIONS = [
   ["Effect.succeed(trim(value))", () => "trim"],
+  ["self => self.trim()", () => "trim"],
+  ["Effect.succeed(trimAsciiWhitespace(value))", () => "trimAscii"],
   ["Predicate.isNotUndefined", (probe) => ({ default: probe() })],
   ["Effect.succeed(input) : fallback", (probe) => ({ default: probe() })],
   ["() => undefined", () => "undefined"],
@@ -35,6 +37,46 @@ const CONVERSIONS = [
   ["instanceId: value.instanceId", () => "pass"],
 ];
 
+const DECODED_PAYLOADS = [
+  "server.updateSettings",
+  "server.upsertKeybinding",
+  "server.removeKeybinding",
+  "projects.mutate",
+  "filesystem.browse",
+  "filesystem.getMetadata",
+  "git.runStackedAction",
+  "orchestration.getFullThreadDiff",
+  "orchestration.getTurnDiff",
+  "orchestration.getWorktreeThreadIds",
+  "projects.createNew",
+  "projects.ensureScratch",
+  "projects.listEntries",
+  "projects.listIgnoredFiles",
+  "projects.searchContents",
+  "projects.searchEntries",
+  "projects.writeFile",
+  "review.getBranchCommits",
+  "review.getDiffFileContents",
+  "review.getDiffPreview",
+  "subscribeVcsBranch",
+  "subscribeVcsStatus",
+  "subscribeWorktreeSetup",
+  "vcs.createRef",
+  "vcs.createWorktree",
+  "vcs.init",
+  "vcs.listRefs",
+  "vcs.pull",
+  "vcs.refreshBranch",
+  "vcs.refreshStatus",
+  "vcs.removeWorktree",
+  "vcs.switchRef",
+  "workspace.layoutCommands",
+  "workspace.listFolders",
+  "workspace.scanFolders",
+  "workspace.taskFolder",
+  "worktreeSetup.cancel",
+];
+
 export async function exportSettings({ effect, load, sourceOf, write }) {
   const Schema = await effect("Schema");
   const SchemaAST = await effect("SchemaAST");
@@ -53,6 +95,7 @@ export async function exportSettings({ effect, load, sourceOf, write }) {
   const keybindings = await load("packages/shared/src/keybindings.ts");
   const activity = await load("packages/shared/src/backgroundActivitySettings.ts");
   const Duration = await effect("Duration");
+  const { T3ProjectFile } = await load("packages/contracts/src/t3ProjectFile.ts");
   const secretProviders = await load("packages/secret-provider-definitions/src/registry.ts");
 
   // The union the file accepts for a retired mode is private to the server.
@@ -138,10 +181,13 @@ export async function exportSettings({ effect, load, sourceOf, write }) {
       return [{ rule: "pattern", source, flags: flags ?? "", message: text }];
     }
     if (id) return [{ rule: id, ...payload, message: text }];
-    if (expected === "a non-blank string") return [{ rule: "nonBlank", message: text }];
+    if (expected === "a non-blank string") {
+      const rule = check.run("\u00a0", ast, {}) === undefined ? "nonBlankAscii" : "nonBlank";
+      return [{ rule, message: text }];
+    }
     if (expected === "an array without holes") return [];
     const custom = customCheck(ast, check);
-    if (!custom) throw new Error("an unknown check");
+    if (!custom) throw new Error(`an unknown check: ${check.run}`);
     return [custom];
   };
   const samples = [
@@ -156,6 +202,7 @@ export async function exportSettings({ effect, load, sourceOf, write }) {
     ["customWords", [{ term: "a", aliases: ["A"] }], [{ term: "a", aliases: [] }]],
     ["plainUrl", "http://a.b/?q=1", "http://a.b/v1"],
     ["accountName", "a b", "team.1password.com"],
+    ["turnRange", { fromTurnCount: 2, toTurnCount: 1 }, { fromTurnCount: 1, toTurnCount: 2 }],
   ];
   function customCheck(ast, check) {
     for (const [rule, bad, good] of samples) {
@@ -296,14 +343,10 @@ export async function exportSettings({ effect, load, sourceOf, write }) {
     keybindingEntries: numberOf(Schema.Array(Schema.Unknown).ast),
     projectScripts: numberOf(settings.ServerSettings.fields.defaultProjectScripts.ast),
     modelSelection: numberOf(settings.ServerSettings.fields.defaultModelSelection.ast),
-    payloads: Object.fromEntries(
-      [
-        "server.updateSettings",
-        "server.upsertKeybinding",
-        "server.removeKeybinding",
-        "projects.mutate",
-      ].map((tag) => [tag, numberOf(payloadOf(tag).ast)]),
-    ),
+    payloads: {
+      ...Object.fromEntries(DECODED_PAYLOADS.map((tag) => [tag, numberOf(payloadOf(tag).ast)])),
+      projectFile: numberOf(T3ProjectFile.ast),
+    },
     secretProviderConfigs: Object.fromEntries(
       secretProviders.builtInSecretProviderDefinitions.definitions.map((definition) => [
         definition.kind,
