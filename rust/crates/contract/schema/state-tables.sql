@@ -32,6 +32,15 @@ CREATE TABLE auth_sessions (
       last_connected_at TEXT,
       revoked_at TEXT
     , client_surface TEXT, client_app_version TEXT, proof_key_thumbprint TEXT);
+CREATE TABLE mcp_app_model_context (
+      thread_id TEXT NOT NULL,
+      item_id TEXT NOT NULL,
+      server TEXT NOT NULL,
+      tool TEXT NOT NULL,
+      text TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (thread_id, item_id)
+    );
 CREATE TABLE orchestration_command_receipts (
       command_id TEXT PRIMARY KEY,
       aggregate_kind TEXT NOT NULL,
@@ -74,6 +83,14 @@ CREATE TABLE "orchestration_v2_effect_outbox" (
       completed_at TEXT,
       last_error TEXT
     , deleted_thread_cleanup INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE orchestration_v2_legacy_imports (
+      thread_id TEXT PRIMARY KEY,
+      source_updated_at TEXT NOT NULL,
+      shell_imported_at TEXT NOT NULL,
+      transcript_imported_at TEXT,
+      imported_message_count INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT
+    );
 CREATE TABLE orchestration_v2_projection_checkpoint_scopes (
       scope_id TEXT PRIMARY KEY,
       thread_id TEXT NOT NULL,
@@ -291,6 +308,13 @@ CREATE TABLE orchestration_v2_projection_turn_items (
       updated_at TEXT NOT NULL,
       payload_json TEXT NOT NULL
     , inline_work_output INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE orchestration_v2_turn_item_positions (
+      thread_id TEXT NOT NULL,
+      turn_item_id TEXT NOT NULL,
+      ordinal INTEGER NOT NULL,
+      PRIMARY KEY (thread_id, turn_item_id),
+      UNIQUE (thread_id, ordinal)
+    );
 CREATE TABLE projection_projects (
       project_id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
@@ -300,6 +324,65 @@ CREATE TABLE projection_projects (
       updated_at TEXT NOT NULL,
       deleted_at TEXT
     , default_model_selection_json TEXT, default_thread_env_mode TEXT, favicon_path TEXT, auto_pull INTEGER NOT NULL DEFAULT 0, project_icon_json TEXT, pinned_at TEXT, archived_at TEXT, has_custom_title INTEGER NOT NULL DEFAULT 0, tracked_folders_json TEXT NOT NULL DEFAULT '[]');
+CREATE TABLE projection_thread_messages (
+      message_id TEXT PRIMARY KEY,
+      thread_id TEXT NOT NULL,
+      turn_id TEXT,
+      role TEXT NOT NULL,
+      text TEXT NOT NULL,
+      is_streaming INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    , attachments_json TEXT, context_json TEXT);
+CREATE TABLE projection_threads (
+      thread_id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      branch TEXT,
+      worktree_path TEXT,
+      latest_turn_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    , runtime_mode TEXT NOT NULL DEFAULT 'full-access', interaction_mode TEXT NOT NULL DEFAULT 'default', model_selection_json TEXT, archived_at TEXT, latest_user_message_at TEXT, pending_approval_count INTEGER NOT NULL DEFAULT 0, pending_user_input_count INTEGER NOT NULL DEFAULT 0, has_actionable_proposed_plan INTEGER NOT NULL DEFAULT 0, settled_override TEXT, settled_at TEXT, snoozed_until TEXT, snoozed_at TEXT, title_regeneration_request_id TEXT, title_regeneration_started_at TEXT, pinned_at TEXT, pin_order_key TEXT, linked_pull_request_json TEXT, unsettled_at TEXT, branch_pull_request_json TEXT, active_order_key TEXT, title_state_json TEXT, auto_settle_disabled_at TEXT);
+CREATE TABLE scheduled_task_webhook_deliveries (
+      delivery_id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL,
+      received_at TEXT NOT NULL,
+      method TEXT NOT NULL,
+      query TEXT NOT NULL,
+      headers_json TEXT NOT NULL,
+      body TEXT NOT NULL,
+      body_bytes INTEGER NOT NULL,
+      body_truncated INTEGER NOT NULL,
+      outcome TEXT NOT NULL,
+      signature_verified INTEGER NOT NULL,
+      missing_fields_json TEXT NOT NULL,
+      rendered_prompt TEXT,
+      error TEXT
+    );
+CREATE TABLE scheduled_tasks (
+      task_id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      enabled INTEGER NOT NULL,
+      schedule_json TEXT NOT NULL,
+      project_id TEXT NOT NULL,
+      thread_id TEXT,
+      workspace_strategy_json TEXT NOT NULL,
+      model_selection_json TEXT NOT NULL,
+      runtime_mode TEXT NOT NULL,
+      interaction_mode TEXT NOT NULL,
+      created_by TEXT NOT NULL,
+      creation_source TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      next_run_at TEXT,
+      last_run_at TEXT,
+      last_run_status TEXT NOT NULL,
+      last_run_error TEXT,
+      run_count INTEGER NOT NULL
+    , webhook_token TEXT, webhook_secret TEXT, last_run_webhook_delivery_id TEXT, thread_mode TEXT NOT NULL DEFAULT 'new_thread', pending_outcome_thread_id TEXT, pending_outcome_message_id TEXT, gate_script TEXT, send_mode TEXT NOT NULL DEFAULT 'queue', last_run_queued INTEGER NOT NULL DEFAULT 0, created_from_json TEXT);
 CREATE INDEX idx_orchestration_events_agent_stream_sequence
     ON orchestration_events(stream_id, sequence)
     WHERE application_event_version = 2 AND aggregate_kind = 'thread'

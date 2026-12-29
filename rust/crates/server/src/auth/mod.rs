@@ -5,14 +5,28 @@
 //! can run against a state directory the other created.
 
 pub mod access;
+mod asked;
+pub mod client;
+mod data;
+pub mod dev;
+pub mod dpop;
 pub mod http;
+pub mod pairing;
 pub mod secrets;
 pub mod sessions;
 pub mod signer;
+pub mod signin;
+
+pub use asked::Asked;
+pub(crate) use data::Cors as CorsRules;
 
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use time::macros::format_description;
+
+pub(crate) fn cors_rules() -> &'static CorsRules {
+    &data::AUTH.cors
+}
 
 /// Milliseconds since the Unix epoch, the unit every token claim uses.
 pub type EpochMillis = i64;

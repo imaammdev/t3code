@@ -106,6 +106,8 @@ impl Environment {
             json!({
                 "repositoryIdentity": false,
                 "connectionProbe": true,
+                "accessTokenRenewal": true,
+                "sessionKeyPairing": true,
                 "wsAckWindow": MAX_ACK_WINDOW,
             }),
         );
@@ -265,6 +267,7 @@ mod tests {
             environment_id: "env-1".into(),
             dev_origin: None,
             extra_allowed_origins: vec![],
+            dev_token: None,
         };
         Environment {
             state_dir: state_dir.to_owned(),
@@ -284,7 +287,13 @@ mod tests {
         assert_eq!(descriptor["orchestrationProtocolVersion"], 2);
         assert_eq!(
             descriptor["capabilities"],
-            json!({ "repositoryIdentity": false, "connectionProbe": true, "wsAckWindow": 4 })
+            json!({
+                "repositoryIdentity": false,
+                "connectionProbe": true,
+                "accessTokenRenewal": true,
+                "sessionKeyPairing": true,
+                "wsAckWindow": 4,
+            })
         );
         // No database yet, so no migration is claimed.
         assert!(descriptor.get("databaseMigration").is_none());

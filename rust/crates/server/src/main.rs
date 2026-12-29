@@ -1,18 +1,26 @@
 //! The server binary. It serves only what has been ported so far.
 //!
 //!   server --state-dir <home>/userdata [--port 13773] [--host 127.0.0.1]
+//!   server pair --state-dir <home>/userdata [--port 13773] [--ttl-seconds 300] [--label <text>]
 //!   server issue-session --state-dir <home>/userdata [--ttl-seconds 3600] [--label <text>]
+//!
+//! `--dev-origin <origin>` names the web dev server's origin, and turns on the
+//! reusable sign-in token in `T3CODE_DEV_AUTH_TOKEN`.
 
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use server::app::{AppState, app};
 use server::assets::Assets;
+use server::auth::client::Client;
 use server::auth::http::{Auth, AuthConfig, ServerMode};
-use server::auth::sessions::{IssueInput, STANDARD_CLIENT_SCOPES, SessionMethod};
+use server::auth::pairing::NewLink;
+use server::auth::sessions::{IssueInput, SessionMethod, standard_scopes};
 use server::auth::{now_millis, to_iso};
 use server::commands::Commands;
+use server::cors::Cors;
 use server::environment::Environment;
 use server::lifecycle::Lifecycle;
 use server::live::Hub;
@@ -35,21 +43,60 @@ fn issue_session(config: &AuthConfig) -> Result<(), Box<dyn std::error::Error>> 
         .map(|ttl| ttl.parse())
         .transpose()?
         .unwrap_or(3600);
-    let scopes = STANDARD_CLIENT_SCOPES
-        .iter()
-        .chain(["relay:read", "access:read", "access:write", "relay:write"].iter())
-        .map(|scope| (*scope).to_owned())
-        .collect();
     let issued = Auth::open(config)?.sessions.issue(IssueInput {
         ttl: Some(Duration::from_secs(ttl)),
         subject: Some("cli-issued-session".into()),
-        scopes: Some(scopes),
         method: Some(SessionMethod::BearerAccessToken),
-        client_label: flag("--label"),
-        client_device_type: Some("bot".into()),
-        proof_key_thumbprint: None,
+        client: Client {
+            label: flag("--label"),
+            device_type: "bot".into(),
+            ..Client::default()
+        },
+        ..IssueInput::default()
     })?;
     println!("{}", issued.token);
+    Ok(())
+}
+
+/// Where a browser finds this server.
+fn address(config: &AuthConfig) -> String {
+    if let Some(origin) = &config.dev_origin {
+        return origin.clone();
+    }
+    let host = match config.host.as_deref() {
+        None | Some("127.0.0.1" | "::1" | "0.0.0.0" | "::" | "") => "localhost".to_owned(),
+        Some(host) if host.contains(':') && !host.starts_with('[') => format!("[{host}]"),
+        Some(host) => host.to_owned(),
+    };
+    format!("http://{host}:{}", config.port)
+}
+
+fn encoded(name: &str, value: &str) -> String {
+    url::form_urlencoded::Serializer::new(String::new())
+        .append_pair(name, value)
+        .finish()
+}
+
+fn pairing_url(config: &AuthConfig, credential: &str) -> String {
+    format!("{}/pair#{}", address(config), encoded("token", credential))
+}
+
+/// Prints a one-time link that signs another device in, like `t3 pair`. The
+/// server that uses the state directory accepts it whether or not it is this one.
+fn pair(config: &AuthConfig) -> Result<(), Box<dyn std::error::Error>> {
+    let mut link = NewLink::plain(standard_scopes());
+    link.label = Some(flag("--label").unwrap_or_else(|| "t3 pair".into()));
+    if let Some(ttl) = flag("--ttl-seconds") {
+        link.ttl = ttl.parse::<u32>()?.max(1) as i64 * 1000;
+    }
+    let link = Auth::open(config)?
+        .create_link(None, link)
+        .map_err(|failure| format!("could not create a pairing link: {failure:?}"))?;
+    let url = pairing_url(config, &link.credential);
+    println!("Pairing URL: {url}");
+    println!("App link: t3code://pair?{}", encoded("pairingUrl", &url));
+    println!("Token: {}", link.credential);
+    println!("Expires: {}", to_iso(link.expires_at));
     Ok(())
 }
 
@@ -72,10 +119,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         host: host.clone(),
         environment_id,
         dev_origin: flag("--dev-origin"),
-        extra_allowed_origins: vec![],
+        extra_allowed_origins: std::env::var("T3CODE_DEV_ALLOWED_ORIGINS")
+            .unwrap_or_default()
+            .split(',')
+            .map(|origin| origin.trim().to_owned())
+            .filter(|origin| !origin.is_empty())
+            .collect(),
+        dev_token: std::env::var("T3CODE_DEV_AUTH_TOKEN").ok(),
     };
-    if std::env::args().nth(1).as_deref() == Some("issue-session") {
-        return issue_session(&config);
+    match std::env::args().nth(1).as_deref() {
+        Some("issue-session") => return issue_session(&config),
+        Some("pair") => return pair(&config),
+        _ => {}
     }
     let auth = Arc::new(Auth::open(&config)?);
     let environment = Arc::new(Environment::new(
@@ -88,6 +143,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let commands = Arc::new(Commands::new(&config.state_dir, hub.clone()));
     let assets = Arc::new(Assets::open(&config.state_dir)?);
 
+    let cors = Cors::new(config.dev_origin.as_deref(), &config.extra_allowed_origins);
     let bind = host.unwrap_or_else(|| "127.0.0.1".into());
     let listener = tokio::net::TcpListener::bind((bind.as_str(), port)).await?;
     let lifecycle = Lifecycle::starting(&environment, &to_iso(now_millis()));
@@ -104,6 +160,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Err(reason) = commands.open() {
         eprintln!("serving without saving changes: {reason}");
     }
+    tokio::spawn(commands.clone().clean_up_forever());
+    tokio::spawn(auth.clone().prune_forever());
+    match auth.startup_credential() {
+        Ok(credential) => println!("  pairingUrl: {}", pairing_url(&config, &credential)),
+        Err(failure) => eprintln!("could not create a pairing link: {failure:?}"),
+    }
     let state = AppState {
         auth,
         rpc: Arc::new(server::rpc::router(services)),
@@ -113,6 +175,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         assets,
     };
     println!("listening {}", listener.local_addr()?);
-    axum::serve(listener, app(state)).await?;
+    let app = app(state, cors).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, app).await?;
     Ok(())
 }

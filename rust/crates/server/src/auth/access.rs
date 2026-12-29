@@ -6,7 +6,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, params_from_iter};
 use serde_json::{Map, Value, json};
 
-use super::sessions::SessionStore;
+use super::sessions::{Change, SessionStore};
 use super::{EpochMillis, to_iso};
 use crate::contract_data::{CALLS, strings};
 
@@ -80,7 +80,7 @@ fn verification_code(thumbprint: &str) -> String {
     format!("{start}-{end}")
 }
 
-fn pairing_link(row: &Row) -> Value {
+pub(super) fn pairing_link(row: &Row) -> Value {
     let (scopes, permissions) = scopes(row);
     let mut link = Map::new();
     link.insert("id".into(), row["id"].clone());
@@ -120,7 +120,7 @@ fn is_listed(row: &Row) -> bool {
         )
 }
 
-fn client_session(row: &Row, connected: &[String], current: &str) -> Value {
+pub(super) fn client_session(row: &Row, connected: &[String], current: &str) -> Value {
     let (scopes, permissions) = scopes(row);
     let id = row["sessionId"].as_str().unwrap_or_default();
     let mut client = Map::new();
@@ -177,6 +177,7 @@ pub fn snapshot(
     store: &SessionStore,
     current: &str,
     now: EpochMillis,
+    revision: u64,
 ) -> Result<Value, (&'static str, rusqlite::Error)> {
     let connected = store.connected();
     let ids = Value::from(connected.clone()).to_string();
@@ -207,7 +208,7 @@ pub fn snapshot(
     });
     Ok(json!({
         "version": 1,
-        "revision": 1,
+        "revision": revision,
         "type": "snapshot",
         "payload": {
             "pairingLinks": links
@@ -226,17 +227,34 @@ pub(super) fn mark_connected(db: &Connection, session: &str, now: &str) -> rusql
     rows(db, "connected", now, session).map(|_| ())
 }
 
+/// What a change looks like to the given session. `None` means it only shows
+/// in a new snapshot.
+pub fn event(change: &Change, current: &str, revision: u64) -> Option<Value> {
+    let (kind, payload) = match change {
+        Change::LinkUpserted(link) => ("pairingLinkUpserted", link.clone()),
+        Change::LinkRemoved(id) => ("pairingLinkRemoved", json!({ "id": id })),
+        Change::ClientUpserted(client) => {
+            let mut client = client.clone();
+            client["current"] = (client["sessionId"] == current).into();
+            ("clientUpserted", client)
+        }
+        Change::ClientRemoved(session) => ("clientRemoved", json!({ "sessionId": session })),
+        Change::ConnectDevices => return None,
+    };
+    Some(json!({ "version": 1, "revision": revision, "type": kind, "payload": payload }))
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use crate::auth::sessions::IssueInput;
 
     const NOW: EpochMillis = 1_798_470_000_000;
 
-    fn store() -> SessionStore {
-        let db = Connection::open_in_memory().unwrap();
-        db.execute_batch(contract::STATE_TABLES_SQL).unwrap();
-        SessionStore::with_connection(db, vec![7; 32])
+    fn store() -> Arc<SessionStore> {
+        Arc::new(crate::auth::sessions::tests::store())
     }
 
     fn issue(store: &SessionStore, scopes: &[&str], at: EpochMillis) -> String {
@@ -286,7 +304,7 @@ mod tests {
         store.revoke(&revoked, NOW).unwrap();
         let here = store.connect(&old, NOW + 5);
 
-        let item = snapshot(&store, &new, NOW + 6).unwrap();
+        let item = snapshot(&store, &new, NOW + 6, 1).unwrap();
         let sessions = &item["payload"]["clientSessions"];
         assert_eq!(ids(sessions, "sessionId"), [&*manager, &old, &new]);
         assert_eq!(sessions[1]["connected"], true);
@@ -303,7 +321,7 @@ mod tests {
         assert_eq!(store.connected(), [&*old]);
         drop(again);
         assert!(store.connected().is_empty());
-        let item = snapshot(&store, &new, NOW + 8).unwrap();
+        let item = snapshot(&store, &new, NOW + 8, 1).unwrap();
         assert_eq!(
             ids(&item["payload"]["clientSessions"], "sessionId"),
             [&*manager, &new, &old]
@@ -320,7 +338,7 @@ mod tests {
         let id = issue(&store, &["orchestration:read"], NOW);
         let later = NOW + 365 * 24 * 60 * 60 * 1000;
         let count = |store: &SessionStore| {
-            let item = snapshot(store, "", later).unwrap();
+            let item = snapshot(store, "", later, 1).unwrap();
             item["payload"]["clientSessions"].as_array().unwrap().len()
         };
         assert_eq!(count(&store), 0);
@@ -344,7 +362,7 @@ mod tests {
                 [],
             )
             .unwrap();
-        let item = snapshot(&store, "", NOW).unwrap();
+        let item = snapshot(&store, "", NOW, 1).unwrap();
         let links = &item["payload"]["pairingLinks"];
         assert_eq!(ids(links, "id"), ["waiting", "plain"]);
         assert_eq!(
@@ -357,7 +375,7 @@ mod tests {
             ids(&item["payload"]["connectDevices"], "proofKeyThumbprint"),
             ["known-key"]
         );
-        let empty = snapshot(&store, "", NOW + 1000).unwrap();
+        let empty = snapshot(&store, "", NOW + 1000, 1).unwrap();
         assert_eq!(empty["payload"]["pairingLinks"], json!([]));
     }
 }

@@ -4,6 +4,7 @@ pub mod auth;
 pub mod commands;
 pub mod config_stream;
 pub mod contract_data;
+pub mod cors;
 pub mod environment;
 mod events;
 pub mod keybindings;

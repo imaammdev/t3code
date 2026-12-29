@@ -1,0 +1,192 @@
+{
+  "agents": [
+    {
+      "agent": "",
+      "client": {
+        "ipAddress": "127.0.0.1",
+        "deviceType": "unknown"
+      }
+    },
+    {
+      "agent": "  ",
+      "client": {
+        "ipAddress": "127.0.0.1",
+        "deviceType": "unknown"
+      }
+    },
+    {
+      "agent": "curl/8.7.1",
+      "client": {
+        "ipAddress": "127.0.0.1",
+        "userAgent": "curl/8.7.1",
+        "deviceType": "bot"
+      }
+    },
+    {
+      "agent": "node",
+      "client": {
+        "ipAddress": "127.0.0.1",
+        "userAgent": "node",
+        "deviceType": "desktop"
+      }
+    },
+    {
+      "agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
+      "client": {
+        "ipAddress": "127.0.0.1",
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
+        "deviceType": "desktop",
+        "os": "macOS",
+        "browser": "Chrome"
+      }
+    },
+    {
+      "agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15",
+      "client": {
+        "ipAddress": "127.0.0.1",
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15",
+        "deviceType": "desktop",
+        "os": "macOS",
+        "browser": "Safari"
+      }
+    },
+    {
+      "agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/138.0.0.0 Safari/537.36 Edg/138.0.0.0",
+      "client": {
+        "ipAddress": "127.0.0.1",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/138.0.0.0 Safari/537.36 Edg/138.0.0.0",
+        "deviceType": "desktop",
+        "os": "Windows",
+        "browser": "Edge"
+      }
+    },
+    {
+      "agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/138.0.0.0 Safari/537.36 OPR/120.0.0.0",
+      "client": {
+        "ipAddress": "127.0.0.1",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/138.0.0.0 Safari/537.36 OPR/120.0.0.0",
+        "deviceType": "desktop",
+        "os": "Windows",
+        "browser": "Opera"
+      }
+    },
+    {
+      "agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
+      "client": {
+        "ipAddress": "127.0.0.1",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
+        "deviceType": "desktop",
+        "os": "Linux",
+        "browser": "Firefox"
+      }
+    },
+    {
+      "agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 CriOS/138.0 Mobile/15E148 Safari/604.1",
+      "client": {
+        "ipAddress": "127.0.0.1",
+        "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 CriOS/138.0 Mobile/15E148 Safari/604.1",
+        "deviceType": "mobile",
+        "os": "iOS",
+        "browser": "Chrome"
+      }
+    },
+    {
+      "agent": "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1",
+      "client": {
+        "ipAddress": "127.0.0.1",
+        "userAgent": "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1",
+        "deviceType": "tablet",
+        "os": "iOS",
+        "browser": "Safari"
+      }
+    },
+    {
+      "agent": "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 Chrome/138.0.0.0 Mobile Safari/537.36",
+      "client": {
+        "ipAddress": "127.0.0.1",
+        "userAgent": "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 Chrome/138.0.0.0 Mobile Safari/537.36",
+        "deviceType": "mobile",
+        "os": "Android",
+        "browser": "Chrome"
+      }
+    },
+    {
+      "agent": "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/138.0.0.0 Safari/537.36",
+      "client": {
+        "ipAddress": "127.0.0.1",
+        "userAgent": "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/138.0.0.0 Safari/537.36",
+        "deviceType": "desktop",
+        "os": "Android",
+        "browser": "Chrome"
+      }
+    },
+    {
+      "agent": "T3Code/1.0 Electron/37.0.0 Chrome/138.0.0.0 Safari/537.36 (Macintosh)",
+      "client": {
+        "ipAddress": "127.0.0.1",
+        "userAgent": "T3Code/1.0 Electron/37.0.0 Chrome/138.0.0.0 Safari/537.36 (Macintosh)",
+        "deviceType": "desktop",
+        "os": "macOS",
+        "browser": "Electron"
+      }
+    },
+    {
+      "agent": "Googlebot/2.1 (+http://www.google.com/bot.html)",
+      "client": {
+        "ipAddress": "127.0.0.1",
+        "userAgent": "Googlebot/2.1 (+http://www.google.com/bot.html)",
+        "deviceType": "bot"
+      }
+    }
+  ],
+  "peers": [
+    {
+      "peer": "127.0.0.1",
+      "forwarded": null,
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "peer": "127.0.0.1",
+      "forwarded": "10.0.0.1, 10.0.0.2",
+      "ipAddress": "10.0.0.2"
+    },
+    {
+      "peer": "127.0.0.1",
+      "forwarded": "unknown",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "peer": "127.0.0.1",
+      "forwarded": "10.0.0.1,",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "peer": "::1",
+      "forwarded": "fd7a::1",
+      "ipAddress": "fd7a::1"
+    },
+    {
+      "peer": "::ffff:127.0.0.9",
+      "forwarded": "::ffff:10.0.0.3",
+      "ipAddress": "10.0.0.3"
+    },
+    {
+      "peer": "192.168.1.4",
+      "forwarded": "10.0.0.1",
+      "ipAddress": "192.168.1.4"
+    },
+    {
+      "peer": "::ffff:192.168.1.4",
+      "forwarded": null,
+      "ipAddress": "192.168.1.4"
+    }
+  ],
+  "approvalCodes": {
+    "READ-23456789ABCD": "READ-23456789ABCD",
+    " full-23456789abcd ": "FULL-23456789ABCD",
+    "FULL-23456789ABC1": null,
+    "FULL-23456789ABC": null,
+    "NONE-23456789ABCD": null,
+    "FULL 23456789ABCD": null
+  }
+}

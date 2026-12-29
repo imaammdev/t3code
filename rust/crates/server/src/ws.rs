@@ -1,12 +1,15 @@
 //! Connects an upgraded axum WebSocket to the RPC protocol.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll, ready};
 
 use axum::Json;
-use axum::extract::ws::{Message, WebSocket};
+use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use futures::{SinkExt, StreamExt};
+use futures::{Sink, SinkExt, StreamExt};
 use serde_json::json;
 use wire_rpc::{Frame, Options, Router};
 
@@ -45,8 +48,54 @@ pub fn parse_ack_window(value: Option<&str>) -> usize {
         .map_or(1, |window| window.clamp(1, MAX_ACK_WINDOW))
 }
 
-pub async fn serve_socket<C>(socket: WebSocket, router: Arc<Router<C>>, ctx: C, options: Options)
-where
+/// Says goodbye properly: the client is told the socket closed on purpose.
+struct Closing<S> {
+    socket: S,
+    told: bool,
+}
+
+impl<S: Sink<Message> + Unpin> Sink<String> for Closing<S> {
+    type Error = S::Error;
+
+    fn poll_ready(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), S::Error>> {
+        self.socket.poll_ready_unpin(cx)
+    }
+
+    fn start_send(mut self: Pin<&mut Self>, text: String) -> Result<(), S::Error> {
+        self.socket.start_send_unpin(Message::Text(text.into()))
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), S::Error>> {
+        self.socket.poll_flush_unpin(cx)
+    }
+
+    fn poll_close(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), S::Error>> {
+        if !self.told {
+            ready!(self.socket.poll_ready_unpin(cx))?;
+            self.told = true;
+            self.socket
+                .start_send_unpin(Message::Close(Some(CloseFrame {
+                    code: close_code::NORMAL,
+                    reason: "".into(),
+                })))?;
+        }
+        // A client that said goodbye first makes the socket refuse ours. It is
+        // still owed the reply to its own, which only another close sends.
+        match ready!(self.socket.poll_close_unpin(cx)) {
+            Ok(()) => Poll::Ready(Ok(())),
+            Err(_) => self.socket.poll_close_unpin(cx),
+        }
+    }
+}
+
+/// Serves a socket until its client leaves or `ended` says it may not stay.
+pub async fn serve_socket<C>(
+    socket: WebSocket,
+    router: Arc<Router<C>>,
+    ctx: C,
+    options: Options,
+    ended: impl Future<Output = ()>,
+) where
     C: Clone + Send + 'static,
 {
     let (sink, stream) = socket.split();
@@ -58,9 +107,12 @@ where
             Ok(Message::Ping(_) | Message::Pong(_)) => None,
         }
     });
-    let writer =
-        sink.with(|text: String| async move { Ok::<_, axum::Error>(Message::Text(text.into())) });
-    wire_rpc::serve(Box::pin(reader), Box::pin(writer), router, ctx, options).await;
+    let reader = reader.take_until(ended);
+    let writer = Closing {
+        socket: sink,
+        told: false,
+    };
+    wire_rpc::serve(Box::pin(reader), writer, router, ctx, options).await;
 }
 
 #[cfg(test)]

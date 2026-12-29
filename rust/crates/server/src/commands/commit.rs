@@ -16,8 +16,8 @@ pub(super) struct Draft {
     pub carries: Option<Value>,
 }
 
-/// Work left for a worker, which this server has none of: the original's picks
-/// it up when it next runs on this database.
+/// Work left for a worker. This server's carries out the cleaning up; any other
+/// waits for the original, when it next runs on this database.
 pub(super) struct Effect {
     /// The command it belongs to, which for a cascade is one of its own.
     pub command: String,

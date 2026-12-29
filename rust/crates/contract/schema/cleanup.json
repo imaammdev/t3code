@@ -1,0 +1,734 @@
+{
+  "purge": {
+    "ofThread": {
+      "sql": "\n      WITH RECURSIVE shown(thread_id) AS (\n    SELECT CASE WHEN json_valid(payload_json)\n      THEN json_extract(payload_json, '$.forkedFrom.threadId') END\n    FROM orchestration_v2_projection_threads\n    WHERE deleted_at IS NULL\n      AND (CASE WHEN json_valid(payload_json)\n        THEN json_extract(payload_json, '$.forkedFrom.type') END) = 'run'\n    UNION\n    SELECT transfer.source_thread_id\n    FROM orchestration_v2_projection_context_transfers AS transfer\n    JOIN orchestration_v2_projection_threads AS target\n      ON target.thread_id = transfer.target_thread_id\n    WHERE transfer.type = 'merge_back' AND transfer.status = 'pending'\n      AND target.deleted_at IS NULL\n    UNION\n    SELECT CASE WHEN json_valid(fork.payload_json)\n      THEN CASE WHEN json_extract(fork.payload_json, '$.forkedFrom.type') = 'run'\n        THEN json_extract(fork.payload_json, '$.forkedFrom.threadId') END\n      -- A damaged fork row no longer names its source, but the transfer that made the fork does.\n      ELSE (\n        SELECT transfer.source_thread_id\n        FROM orchestration_v2_projection_context_transfers AS transfer\n        WHERE transfer.type = 'fork' AND transfer.target_thread_id = fork.thread_id\n      ) END\n    FROM shown\n    JOIN orchestration_v2_projection_threads AS fork ON fork.thread_id = shown.thread_id\n  ),\n      candidate(thread_id) AS (\n              SELECT ?\n              UNION\n              SELECT CASE WHEN json_valid(fork.payload_json)\n                THEN json_extract(fork.payload_json, '$.forkedFrom.threadId') END\n              FROM candidate\n              JOIN orchestration_v2_projection_threads AS fork\n                ON fork.thread_id = candidate.thread_id\n              WHERE (CASE WHEN json_valid(fork.payload_json)\n                THEN json_extract(fork.payload_json, '$.forkedFrom.type') END) = 'run'\n            )\n      SELECT thread.thread_id\n      FROM candidate\n      JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = candidate.thread_id\n      WHERE thread.deleted_at IS NOT NULL\n        -- A damaged thread row has no valid tombstone to leave, so its thread stays as it is.\n        AND json_valid(thread.payload_json)\n        AND thread.thread_id NOT IN (SELECT thread_id FROM shown WHERE thread_id IS NOT NULL)\n        -- Earlier effects still read the thread; a later purge or sweep takes it.\n        AND NOT EXISTS (\n          SELECT 1 FROM orchestration_v2_effect_outbox AS effect\n          WHERE effect.thread_id = thread.thread_id\n            AND effect.status IN ('pending', 'running')\n            -- Title generation has its own lane and needs nothing the purge removes.\n            AND effect.effect_type NOT IN ('thread-content.purge', 'thread-title.generate')\n        )\n        -- A live parent settles its delegated task from this child's runs.\n        AND NOT EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_subagents AS task\n          JOIN orchestration_v2_projection_threads AS parent ON parent.thread_id = task.thread_id\n          WHERE task.child_thread_id = thread.thread_id\n            AND task.status IN ('idle', 'pending', 'running', 'waiting')\n            AND parent.deleted_at IS NULL\n        )\n        -- The delete's own purge always runs; the sweep only takes threads with something left.\n        AND 1 = 1\n    ",
+      "params": [
+        {
+          "bind": "threadId"
+        }
+      ]
+    },
+    "leftOver": {
+      "sql": "\n      WITH RECURSIVE shown(thread_id) AS (\n    SELECT CASE WHEN json_valid(payload_json)\n      THEN json_extract(payload_json, '$.forkedFrom.threadId') END\n    FROM orchestration_v2_projection_threads\n    WHERE deleted_at IS NULL\n      AND (CASE WHEN json_valid(payload_json)\n        THEN json_extract(payload_json, '$.forkedFrom.type') END) = 'run'\n    UNION\n    SELECT transfer.source_thread_id\n    FROM orchestration_v2_projection_context_transfers AS transfer\n    JOIN orchestration_v2_projection_threads AS target\n      ON target.thread_id = transfer.target_thread_id\n    WHERE transfer.type = 'merge_back' AND transfer.status = 'pending'\n      AND target.deleted_at IS NULL\n    UNION\n    SELECT CASE WHEN json_valid(fork.payload_json)\n      THEN CASE WHEN json_extract(fork.payload_json, '$.forkedFrom.type') = 'run'\n        THEN json_extract(fork.payload_json, '$.forkedFrom.threadId') END\n      -- A damaged fork row no longer names its source, but the transfer that made the fork does.\n      ELSE (\n        SELECT transfer.source_thread_id\n        FROM orchestration_v2_projection_context_transfers AS transfer\n        WHERE transfer.type = 'fork' AND transfer.target_thread_id = fork.thread_id\n      ) END\n    FROM shown\n    JOIN orchestration_v2_projection_threads AS fork ON fork.thread_id = shown.thread_id\n  ),\n      candidate(thread_id) AS (SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NOT NULL)\n      SELECT thread.thread_id\n      FROM candidate\n      JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = candidate.thread_id\n      WHERE thread.deleted_at IS NOT NULL\n        -- A damaged thread row has no valid tombstone to leave, so its thread stays as it is.\n        AND json_valid(thread.payload_json)\n        AND thread.thread_id NOT IN (SELECT thread_id FROM shown WHERE thread_id IS NOT NULL)\n        -- Earlier effects still read the thread; a later purge or sweep takes it.\n        AND NOT EXISTS (\n          SELECT 1 FROM orchestration_v2_effect_outbox AS effect\n          WHERE effect.thread_id = thread.thread_id\n            AND effect.status IN ('pending', 'running')\n            -- Title generation has its own lane and needs nothing the purge removes.\n            AND effect.effect_type NOT IN ('thread-content.purge', 'thread-title.generate')\n        )\n        -- A live parent settles its delegated task from this child's runs.\n        AND NOT EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_subagents AS task\n          JOIN orchestration_v2_projection_threads AS parent ON parent.thread_id = task.thread_id\n          WHERE task.child_thread_id = thread.thread_id\n            AND task.status IN ('idle', 'pending', 'running', 'waiting')\n            AND parent.deleted_at IS NULL\n        )\n        -- The delete's own purge always runs; the sweep only takes threads with something left.\n        AND (thread.title <> ? OR EXISTS (\n            SELECT 1 FROM orchestration_events\n              INDEXED BY idx_orchestration_events_agent_stream_sequence\n            WHERE application_event_version = 2\n              AND aggregate_kind = 'thread'\n              AND stream_id = thread.thread_id\n              AND event_type IN ('thread.created', 'thread.deleted')\n              AND CASE WHEN json_valid(payload_json)\n                THEN json_extract(payload_json, '$.title') IS NOT ? END\n          ) OR (CASE WHEN json_valid(thread.payload_json)\n                  THEN json_type(thread.payload_json, '$.guestShare') END) IS NOT NULL OR EXISTS (\n                  SELECT 1 FROM orchestration_events\n                    INDEXED BY idx_orchestration_events_agent_stream_sequence\n                  WHERE application_event_version = 2\n                    AND aggregate_kind = 'thread'\n                    AND stream_id = thread.thread_id\n                    AND event_type NOT IN ('thread.created', 'thread.deleted')\n                    AND NOT (\n                      event_type = 'run.updated'\n                      AND (\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.status') END\n    ) IS 'running'\n                    )\n                ) OR EXISTS (\n                  SELECT 1 FROM orchestration_v2_effect_outbox AS effect\n                  WHERE effect.thread_id = thread.thread_id\n                    AND effect.effect_type <> 'thread-content.purge'\n                    AND (\n                      effect.status IN ('succeeded', 'cancelled')\n                      OR (effect.status = 'failed' AND effect.last_error IS NOT NULL)\n                    )\n                ) OR EXISTS (SELECT 1 FROM \"orchestration_v2_turn_item_positions\" WHERE thread_id = thread.thread_id) OR EXISTS (SELECT 1 FROM \"orchestration_v2_projection_turn_items\" WHERE thread_id = thread.thread_id) OR EXISTS (SELECT 1 FROM \"orchestration_v2_projection_messages\" WHERE thread_id = thread.thread_id) OR EXISTS (SELECT 1 FROM \"orchestration_v2_projection_nodes\" WHERE thread_id = thread.thread_id) OR EXISTS (SELECT 1 FROM \"orchestration_v2_projection_runs\" WHERE thread_id = thread.thread_id) OR EXISTS (SELECT 1 FROM \"orchestration_v2_projection_subagents\" WHERE thread_id = thread.thread_id) OR EXISTS (SELECT 1 FROM \"orchestration_v2_projection_context_handoffs\" WHERE thread_id = thread.thread_id) OR EXISTS (SELECT 1 FROM \"orchestration_v2_projection_runtime_requests\" WHERE thread_id = thread.thread_id) OR EXISTS (SELECT 1 FROM \"orchestration_v2_projection_plans\" WHERE thread_id = thread.thread_id) OR EXISTS (SELECT 1 FROM \"mcp_app_model_context\" WHERE thread_id = thread.thread_id) OR EXISTS (SELECT 1 FROM \"projection_thread_messages\" WHERE thread_id = thread.thread_id))\n    ",
+      "params": [
+        {
+          "value": "Deleted thread"
+        },
+        {
+          "value": "Deleted thread"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "sql": "\n          UPDATE orchestration_events\n          SET payload_json = json_remove(\n            json_set(payload_json, '$.title', ?),\n            '$.guestShare'\n          )\n          WHERE application_event_version = 2\n            AND aggregate_kind = 'thread'\n            AND stream_id = ?\n            AND event_type IN ('thread.created', 'thread.deleted')\n            AND json_valid(payload_json)\n            AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n        ",
+        "params": [
+          {
+            "value": "Deleted thread"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": false
+      },
+      {
+        "sql": "\n          UPDATE orchestration_events\n          SET event_type = 'thread.deleted', payload_json = (\n          SELECT json_remove(json_set(payload_json, '$.title', ?), '$.guestShare')\n          FROM orchestration_v2_projection_threads WHERE thread_id = ?\n        ), metadata_json = '{}'\n          WHERE sequence = (\n              SELECT MAX(sequence) FROM orchestration_events\n              WHERE application_event_version = 2\n                AND aggregate_kind = 'thread'\n                AND stream_id = ?\n            )\n            AND event_type NOT IN ('thread.created', 'thread.deleted')\n            AND NOT (\n              event_type = 'run.updated' AND (\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.status') END\n    ) IS 'running'\n            )\n            AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n        ",
+        "params": [
+          {
+            "value": "Deleted thread"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": false
+      },
+      {
+        "sql": "\n            DELETE FROM \"orchestration_v2_turn_item_positions\"\n            WHERE rowid IN (\n              SELECT rowid FROM \"orchestration_v2_turn_item_positions\" WHERE thread_id = ? LIMIT ?\n            )\n              AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n            RETURNING 1 AS purged\n          ",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "value": 50
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": true
+      },
+      {
+        "sql": "\n            DELETE FROM \"orchestration_v2_projection_turn_items\"\n            WHERE rowid IN (\n              SELECT rowid FROM \"orchestration_v2_projection_turn_items\" WHERE thread_id = ? LIMIT ?\n            )\n              AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n            RETURNING 1 AS purged\n          ",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "value": 50
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": true
+      },
+      {
+        "sql": "\n            DELETE FROM \"orchestration_v2_projection_messages\"\n            WHERE rowid IN (\n              SELECT rowid FROM \"orchestration_v2_projection_messages\" WHERE thread_id = ? LIMIT ?\n            )\n              AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n            RETURNING 1 AS purged\n          ",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "value": 50
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": true
+      },
+      {
+        "sql": "\n            DELETE FROM \"orchestration_v2_projection_nodes\"\n            WHERE rowid IN (\n              SELECT rowid FROM \"orchestration_v2_projection_nodes\" WHERE thread_id = ? LIMIT ?\n            )\n              AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n            RETURNING 1 AS purged\n          ",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "value": 50
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": true
+      },
+      {
+        "sql": "\n            DELETE FROM \"orchestration_v2_projection_runs\"\n            WHERE rowid IN (\n              SELECT rowid FROM \"orchestration_v2_projection_runs\" WHERE thread_id = ? LIMIT ?\n            )\n              AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n            RETURNING 1 AS purged\n          ",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "value": 50
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": true
+      },
+      {
+        "sql": "\n            DELETE FROM \"orchestration_v2_projection_subagents\"\n            WHERE rowid IN (\n              SELECT rowid FROM \"orchestration_v2_projection_subagents\" WHERE thread_id = ? LIMIT ?\n            )\n              AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n            RETURNING 1 AS purged\n          ",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "value": 50
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": true
+      },
+      {
+        "sql": "\n            DELETE FROM \"orchestration_v2_projection_context_handoffs\"\n            WHERE rowid IN (\n              SELECT rowid FROM \"orchestration_v2_projection_context_handoffs\" WHERE thread_id = ? LIMIT ?\n            )\n              AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n            RETURNING 1 AS purged\n          ",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "value": 50
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": true
+      },
+      {
+        "sql": "\n            DELETE FROM \"orchestration_v2_projection_runtime_requests\"\n            WHERE rowid IN (\n              SELECT rowid FROM \"orchestration_v2_projection_runtime_requests\" WHERE thread_id = ? LIMIT ?\n            )\n              AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n            RETURNING 1 AS purged\n          ",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "value": 50
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": true
+      },
+      {
+        "sql": "\n            DELETE FROM \"orchestration_v2_projection_plans\"\n            WHERE rowid IN (\n              SELECT rowid FROM \"orchestration_v2_projection_plans\" WHERE thread_id = ? LIMIT ?\n            )\n              AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n            RETURNING 1 AS purged\n          ",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "value": 50
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": true
+      },
+      {
+        "sql": "\n            DELETE FROM \"mcp_app_model_context\"\n            WHERE rowid IN (\n              SELECT rowid FROM \"mcp_app_model_context\" WHERE thread_id = ? LIMIT ?\n            )\n              AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n            RETURNING 1 AS purged\n          ",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "value": 50
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": true
+      },
+      {
+        "sql": "\n            DELETE FROM \"projection_thread_messages\"\n            WHERE rowid IN (\n              SELECT rowid FROM \"projection_thread_messages\" WHERE thread_id = ? LIMIT ?\n            )\n              AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n            RETURNING 1 AS purged\n          ",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "value": 50
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": true
+      },
+      {
+        "sql": "\n          DELETE FROM orchestration_events\n          WHERE sequence IN (\n            SELECT sequence FROM orchestration_events\n              INDEXED BY idx_orchestration_events_agent_stream_sequence\n            WHERE application_event_version = 2\n              AND aggregate_kind = 'thread'\n              AND stream_id = ?\n              AND event_type NOT IN ('thread.created', 'thread.deleted')\n              AND NOT (\n                event_type = 'run.updated' AND (\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.status') END\n    ) IS 'running'\n              )\n              AND sequence < (\n                SELECT MAX(sequence) FROM orchestration_events\n                WHERE application_event_version = 2\n                  AND aggregate_kind = 'thread'\n                  AND stream_id = ?\n              )\n            -- Newest first: a row borrowing its prompt goes before the anchor it borrows from.\n            ORDER BY sequence DESC\n            LIMIT ?\n          )\n            AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n          RETURNING 1 AS purged\n        ",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "value": 50
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": true
+      },
+      {
+        "sql": "\n          DELETE FROM orchestration_v2_effect_outbox\n          WHERE thread_id = ? AND status IN ('succeeded', 'cancelled')\n            AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n        ",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": false
+      },
+      {
+        "sql": "\n          UPDATE orchestration_v2_effect_outbox\n          SET payload_json = CASE\n            WHEN NOT json_valid(payload_json) THEN payload_json\n            WHEN json_type(payload_json, '$.title') = 'text'\n              THEN json_set(payload_json, '$.title', ?)\n            ELSE json_remove(payload_json, '$.feedback', '$.answers')\n          END,\n            last_error = NULL\n          WHERE thread_id = ? AND status = 'failed' AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n        ",
+        "params": [
+          {
+            "value": "Deleted thread"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": false
+      },
+      {
+        "sql": "\n          DELETE FROM orchestration_v2_projection_metadata\n          WHERE projection_name = ? AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n        ",
+        "params": [
+          {
+            "bind": "outputMark"
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": false
+      },
+      {
+        "sql": "\n          UPDATE orchestration_v2_legacy_imports\n          SET transcript_imported_at = ?\n          WHERE thread_id = ? AND transcript_imported_at IS NULL AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n        ",
+        "params": [
+          {
+            "bind": "now"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": false
+      },
+      {
+        "sql": "\n          UPDATE projection_threads SET title = ?\n          WHERE thread_id = ? AND EXISTS (\n          SELECT 1 FROM orchestration_v2_projection_threads\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        )\n        ",
+        "params": [
+          {
+            "value": "Deleted thread"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": false
+      },
+      {
+        "sql": "\n          UPDATE orchestration_v2_projection_threads\n          SET title = ?, payload_json = (\n          SELECT json_remove(json_set(payload_json, '$.title', ?), '$.guestShare')\n          FROM orchestration_v2_projection_threads WHERE thread_id = ?\n        )\n          WHERE thread_id = ? AND deleted_at IS NOT NULL\n        ",
+        "params": [
+          {
+            "value": "Deleted thread"
+          },
+          {
+            "value": "Deleted thread"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          }
+        ],
+        "drains": false
+      }
+    ],
+    "batch": 50,
+    "title": "Deleted thread"
+  },
+  "outbox": {
+    "claim": {
+      "sql": "\n            UPDATE orchestration_v2_effect_outbox\n            SET\n              status = 'running',\n              attempt_count = attempt_count + 1,\n              lease_owner = ?,\n              updated_at = ?,\n              last_error = NULL\n            -- Other threads' work goes ahead of deletion cleanup. Two indexed lookups, because\n            -- sorting by that priority would scan the entire backlog on every claim.\n            WHERE effect_id = COALESCE(\n              (SELECT candidate.effect_id \n            FROM orchestration_v2_effect_outbox AS candidate\n            WHERE \n        candidate.available_at <= ?\n        AND candidate.status = 'pending'\n        AND 1 = 1\n        AND (candidate.effect_type IN (?, ?, ?, ?, ?, ?)\n          AND json_extract(candidate.payload_json, '$.skipReferenced') IS NULL)\n        AND NOT EXISTS (\n          SELECT 1\n          FROM orchestration_v2_effect_outbox AS active\n          WHERE active.thread_id = candidate.thread_id\n            AND active.status IN ('running', 'pending')\n            AND (\n              active.status = 'running'\n              OR (\n                active.status = 'pending'\n                AND active.rowid < candidate.rowid\n                AND 1 = 1\n              )\n            )\n            AND (\n              (\n                candidate.effect_type = 'thread-title.generate'\n                AND active.effect_type = 'thread-title.generate'\n              )\n              OR\n              (\n                candidate.effect_type != 'thread-title.generate'\n                AND active.effect_type != 'thread-title.generate'\n              )\n            )\n            -- A conversation-only rewind touches no files, and a capture that commits after it\n            -- finds its run rolled back and discards itself.\n            AND NOT (\n              candidate.effect_type = 'provider-thread.rollback'\n              AND COALESCE(json_extract(candidate.payload_json, '$.restoreFiles'), 1) = 0\n              AND active.effect_type = 'checkpoint.capture'\n            )\n            -- A provider can hold a steer for minutes (Cursor while subagents run); Stop must\n            -- not wait for it. A steer the interrupt overtakes is requeued as unread.\n            AND NOT (\n              candidate.effect_type = 'provider-turn.interrupt'\n              AND active.effect_type = 'provider-turn.steer'\n            )\n        )\n      \n              AND 1 = 1\n           AND candidate.deleted_thread_cleanup = 0 ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id LIMIT 1),\n              (SELECT candidate.effect_id \n            FROM orchestration_v2_effect_outbox AS candidate\n            WHERE \n        candidate.available_at <= ?\n        AND candidate.status = 'pending'\n        AND 1 = 1\n        AND (candidate.effect_type IN (?, ?, ?, ?, ?, ?)\n          AND json_extract(candidate.payload_json, '$.skipReferenced') IS NULL)\n        AND NOT EXISTS (\n          SELECT 1\n          FROM orchestration_v2_effect_outbox AS active\n          WHERE active.thread_id = candidate.thread_id\n            AND active.status IN ('running', 'pending')\n            AND (\n              active.status = 'running'\n              OR (\n                active.status = 'pending'\n                AND active.rowid < candidate.rowid\n                AND 1 = 1\n              )\n            )\n            AND (\n              (\n                candidate.effect_type = 'thread-title.generate'\n                AND active.effect_type = 'thread-title.generate'\n              )\n              OR\n              (\n                candidate.effect_type != 'thread-title.generate'\n                AND active.effect_type != 'thread-title.generate'\n              )\n            )\n            -- A conversation-only rewind touches no files, and a capture that commits after it\n            -- finds its run rolled back and discards itself.\n            AND NOT (\n              candidate.effect_type = 'provider-thread.rollback'\n              AND COALESCE(json_extract(candidate.payload_json, '$.restoreFiles'), 1) = 0\n              AND active.effect_type = 'checkpoint.capture'\n            )\n            -- A provider can hold a steer for minutes (Cursor while subagents run); Stop must\n            -- not wait for it. A steer the interrupt overtakes is requeued as unread.\n            AND NOT (\n              candidate.effect_type = 'provider-turn.interrupt'\n              AND active.effect_type = 'provider-turn.steer'\n            )\n        )\n      \n              AND 1 = 1\n           ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id LIMIT 1)\n            )\n            RETURNING *\n          ",
+      "params": [
+        {
+          "bind": "worker"
+        },
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "now"
+        },
+        {
+          "value": "provider-session.apply-thread-title"
+        },
+        {
+          "value": "scheduled-tasks.cleanup"
+        },
+        {
+          "value": "terminal.cleanup"
+        },
+        {
+          "value": "preview.cleanup"
+        },
+        {
+          "value": "attachment.cleanup"
+        },
+        {
+          "value": "thread-content.purge"
+        },
+        {
+          "bind": "now"
+        },
+        {
+          "value": "provider-session.apply-thread-title"
+        },
+        {
+          "value": "scheduled-tasks.cleanup"
+        },
+        {
+          "value": "terminal.cleanup"
+        },
+        {
+          "value": "preview.cleanup"
+        },
+        {
+          "value": "attachment.cleanup"
+        },
+        {
+          "value": "thread-content.purge"
+        }
+      ]
+    },
+    "next": {
+      "sql": "\n            SELECT candidate.available_at, candidate.updated_at\n            FROM orchestration_v2_effect_outbox AS candidate\n            WHERE \n        1 = 1\n        AND candidate.status = 'pending'\n        AND 1 = 1\n        AND (candidate.effect_type IN (?, ?, ?, ?, ?, ?)\n          AND json_extract(candidate.payload_json, '$.skipReferenced') IS NULL)\n        AND NOT EXISTS (\n          SELECT 1\n          FROM orchestration_v2_effect_outbox AS active\n          WHERE active.thread_id = candidate.thread_id\n            AND active.status IN ('running', 'pending')\n            AND (\n              active.status = 'running'\n              OR (\n                active.status = 'pending'\n                AND active.rowid < candidate.rowid\n                AND 1 = 1\n              )\n            )\n            AND (\n              (\n                candidate.effect_type = 'thread-title.generate'\n                AND active.effect_type = 'thread-title.generate'\n              )\n              OR\n              (\n                candidate.effect_type != 'thread-title.generate'\n                AND active.effect_type != 'thread-title.generate'\n              )\n            )\n            -- A conversation-only rewind touches no files, and a capture that commits after it\n            -- finds its run rolled back and discards itself.\n            AND NOT (\n              candidate.effect_type = 'provider-thread.rollback'\n              AND COALESCE(json_extract(candidate.payload_json, '$.restoreFiles'), 1) = 0\n              AND active.effect_type = 'checkpoint.capture'\n            )\n            -- A provider can hold a steer for minutes (Cursor while subagents run); Stop must\n            -- not wait for it. A steer the interrupt overtakes is requeued as unread.\n            AND NOT (\n              candidate.effect_type = 'provider-turn.interrupt'\n              AND active.effect_type = 'provider-turn.steer'\n            )\n        )\n      \n            ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id\n            LIMIT 1\n          ",
+      "params": [
+        {
+          "value": "provider-session.apply-thread-title"
+        },
+        {
+          "value": "scheduled-tasks.cleanup"
+        },
+        {
+          "value": "terminal.cleanup"
+        },
+        {
+          "value": "preview.cleanup"
+        },
+        {
+          "value": "attachment.cleanup"
+        },
+        {
+          "value": "thread-content.purge"
+        }
+      ]
+    },
+    "requeue": {
+      "sql": "\n          UPDATE orchestration_v2_effect_outbox\n          SET\n            status = 'pending',\n            lease_owner = NULL,\n            available_at = ?,\n            updated_at = ?,\n            last_error = 'Requeued after the previous server process ended.'\n          WHERE status = 'running'\n            AND effect_type IN (?, ?, ?, ?, ?, ?)\n          RETURNING effect_id\n        ",
+      "params": [
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "now"
+        },
+        {
+          "value": "provider-session.apply-thread-title"
+        },
+        {
+          "value": "scheduled-tasks.cleanup"
+        },
+        {
+          "value": "terminal.cleanup"
+        },
+        {
+          "value": "preview.cleanup"
+        },
+        {
+          "value": "attachment.cleanup"
+        },
+        {
+          "value": "thread-content.purge"
+        }
+      ]
+    },
+    "succeed": {
+      "sql": "\n            UPDATE orchestration_v2_effect_outbox\n            SET\n              status = 'succeeded',\n              lease_owner = NULL,\n              completed_at = ?,\n              updated_at = ?,\n              last_error = NULL\n            WHERE effect_id = ?\n              AND status = 'running'\n              AND lease_owner = ?\n            RETURNING effect_id, effect_type, thread_id\n          ",
+      "params": [
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "effectId"
+        },
+        {
+          "bind": "worker"
+        }
+      ]
+    },
+    "fail": {
+      "sql": "\n            UPDATE orchestration_v2_effect_outbox\n            SET\n              status = 'failed',\n              lease_owner = NULL,\n              completed_at = ?,\n              updated_at = ?,\n              last_error = ?\n            WHERE effect_id = ?\n              AND status = 'running'\n              AND lease_owner = ?\n            RETURNING effect_id, effect_type, thread_id\n          ",
+      "params": [
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "error"
+        },
+        {
+          "bind": "effectId"
+        },
+        {
+          "bind": "worker"
+        }
+      ]
+    },
+    "retry": {
+      "sql": "\n            UPDATE orchestration_v2_effect_outbox\n            SET\n              status = 'pending',\n              available_at = ?,\n              lease_owner = NULL,\n              updated_at = ?,\n              last_error = ?\n            WHERE effect_id = ?\n              AND status = 'running'\n              AND lease_owner = ?\n            RETURNING effect_id\n          ",
+      "params": [
+        {
+          "bind": "availableAt"
+        },
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "error"
+        },
+        {
+          "bind": "effectId"
+        },
+        {
+          "bind": "worker"
+        }
+      ]
+    }
+  },
+  "scheduledTasks": [
+    {
+      "sql": "\n            DELETE FROM scheduled_task_webhook_deliveries\n            WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE thread_id = ?)\n          ",
+      "params": [
+        {
+          "bind": "threadId"
+        }
+      ]
+    },
+    {
+      "sql": "\n            DELETE FROM scheduled_tasks WHERE thread_id = ? RETURNING task_id\n          ",
+      "params": [
+        {
+          "bind": "threadId"
+        }
+      ]
+    },
+    {
+      "sql": "\n            UPDATE scheduled_tasks\n            SET last_run_error = CASE last_run_status\n                  WHEN 'succeeded' THEN ? ELSE last_run_error END,\n                last_run_status = 'failed', last_run_queued = 0,\n                pending_outcome_thread_id = NULL, pending_outcome_message_id = NULL\n            WHERE pending_outcome_thread_id = ?\n            RETURNING task_id\n          ",
+      "params": [
+        {
+          "value": "The run was cancelled."
+        },
+        {
+          "bind": "threadId"
+        }
+      ]
+    }
+  ],
+  "attachments": {
+    "idPattern": "^(?i:([a-z0-9_]+(?:-[a-z0-9_]+)*)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-([a-z0-9]{1,10}))?)$",
+    "extensions": [
+      ".avif",
+      ".bmp",
+      ".gif",
+      ".heic",
+      ".heif",
+      ".ico",
+      ".jpeg",
+      ".jpg",
+      ".png",
+      ".svg",
+      ".tiff",
+      ".webp",
+      ".bin"
+    ],
+    "textSuffixes": {
+      ".docx": [
+        "-v37.txt",
+        "-v36.txt",
+        "-v35.txt",
+        "-v34.txt",
+        "-v33.txt",
+        "-v32.txt",
+        "-v31.txt",
+        "-v30.txt",
+        "-v29.txt",
+        "-v28.txt",
+        "-v27.txt",
+        "-v26.txt",
+        "-v25.txt",
+        "-v24.txt",
+        "-v23.txt",
+        "-v22.txt",
+        "-v21.txt",
+        "-v20.txt",
+        "-v19.txt",
+        "-v18.txt",
+        "-v17.txt",
+        "-v16.txt",
+        "-v15.txt",
+        "-v14.txt",
+        "-v13.txt",
+        "-v12.txt",
+        "-v11.txt",
+        "-v10.txt",
+        "-v9.txt",
+        "-v8.txt",
+        "-v7.txt",
+        "-v6.txt",
+        "-v5.txt",
+        "-v4.txt",
+        "-v3.txt",
+        "-v2.txt",
+        ".txt"
+      ],
+      ".pptx": [
+        "-v30.txt",
+        "-v29.txt",
+        "-v28.txt",
+        "-v27.txt",
+        "-v26.txt",
+        "-v25.txt",
+        "-v24.txt",
+        "-v23.txt",
+        "-v22.txt",
+        "-v21.txt",
+        "-v20.txt",
+        "-v19.txt",
+        "-v18.txt",
+        "-v17.txt",
+        "-v16.txt",
+        "-v15.txt",
+        "-v14.txt",
+        "-v13.txt",
+        "-v12.txt",
+        "-v11.txt",
+        "-v10.txt",
+        "-v9.txt",
+        "-v8.txt",
+        "-v7.txt",
+        "-v6.txt",
+        "-v5.txt",
+        "-v4.txt",
+        "-v3.txt",
+        "-v2.txt",
+        ".txt"
+      ],
+      ".xlsx": [
+        "-v9.txt",
+        "-v8.txt",
+        "-v7.txt",
+        "-v6.txt",
+        "-v5.txt",
+        "-v4.txt",
+        "-v3.txt",
+        "-v2.txt",
+        ".txt"
+      ],
+      ".epub": [
+        "-v27.txt",
+        "-v26.txt",
+        "-v25.txt",
+        "-v24.txt",
+        "-v23.txt",
+        "-v22.txt",
+        "-v21.txt",
+        "-v20.txt",
+        "-v19.txt",
+        "-v18.txt",
+        "-v17.txt",
+        "-v16.txt",
+        "-v15.txt",
+        "-v14.txt",
+        "-v13.txt",
+        "-v12.txt",
+        "-v11.txt",
+        "-v10.txt",
+        "-v9.txt",
+        "-v8.txt",
+        "-v7.txt",
+        "-v6.txt",
+        "-v5.txt",
+        "-v4.txt",
+        "-v3.txt",
+        "-v2.txt",
+        ".txt"
+      ],
+      ".ipynb": [
+        "-v12.txt",
+        "-v11.txt",
+        "-v10.txt",
+        "-v9.txt",
+        "-v8.txt",
+        "-v7.txt",
+        "-v6.txt",
+        "-v5.txt",
+        "-v4.txt",
+        "-v3.txt",
+        "-v2.txt",
+        ".txt"
+      ],
+      ".odp": [
+        "-v13.txt",
+        "-v12.txt",
+        "-v11.txt",
+        "-v10.txt",
+        "-v9.txt",
+        "-v8.txt",
+        "-v7.txt",
+        "-v6.txt",
+        "-v5.txt",
+        "-v4.txt",
+        "-v3.txt",
+        "-v2.txt",
+        ".txt"
+      ],
+      ".ods": ["-v8.txt", "-v7.txt", "-v6.txt", "-v5.txt", "-v4.txt", "-v3.txt", "-v2.txt", ".txt"],
+      ".odt": [
+        "-v25.txt",
+        "-v24.txt",
+        "-v23.txt",
+        "-v22.txt",
+        "-v21.txt",
+        "-v20.txt",
+        "-v19.txt",
+        "-v18.txt",
+        "-v17.txt",
+        "-v16.txt",
+        "-v15.txt",
+        "-v14.txt",
+        "-v13.txt",
+        "-v12.txt",
+        "-v11.txt",
+        "-v10.txt",
+        "-v9.txt",
+        "-v8.txt",
+        "-v7.txt",
+        "-v6.txt",
+        "-v5.txt",
+        "-v4.txt",
+        "-v3.txt",
+        "-v2.txt",
+        ".txt"
+      ],
+      ".rtf": [
+        "-v21.txt",
+        "-v20.txt",
+        "-v19.txt",
+        "-v18.txt",
+        "-v17.txt",
+        "-v16.txt",
+        "-v15.txt",
+        "-v14.txt",
+        "-v13.txt",
+        "-v12.txt",
+        "-v11.txt",
+        "-v10.txt",
+        "-v9.txt",
+        "-v8.txt",
+        "-v7.txt",
+        "-v6.txt",
+        "-v5.txt",
+        "-v4.txt",
+        "-v3.txt",
+        "-v2.txt",
+        ".txt"
+      ]
+    }
+  }
+}

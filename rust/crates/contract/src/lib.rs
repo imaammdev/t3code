@@ -40,6 +40,13 @@ pub const THREAD_CASES_JSON: &str = include_str!("../schema/thread-cases.json");
 pub const COMMANDS_JSON: &str = include_str!("../schema/commands.json");
 /// Opens of a thread with the original's own stats after each, for tests.
 pub const COMMAND_CASES_JSON: &str = include_str!("../schema/command-cases.json");
+/// The SQL that carries out what deleting a thread leaves to do, and the files
+/// an attachment id names.
+pub const CLEANUP_JSON: &str = include_str!("../schema/cleanup.json");
+/// The SQL, payloads and limits of signing in, and how a client is described.
+pub const AUTH_JSON: &str = include_str!("../schema/auth.json");
+/// Clients and codes with what the original makes of them, for tests.
+pub const AUTH_CASES_JSON: &str = include_str!("../schema/auth-cases.json");
 /// The tables and indexes that SQL names, for tests to run it against.
 pub const STATE_TABLES_SQL: &str = include_str!("../schema/state-tables.sql");
 /// How much the streams that follow a client hold back, resend and replay.

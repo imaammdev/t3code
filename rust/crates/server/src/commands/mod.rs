@@ -5,6 +5,7 @@
 //! leaves for the outbox, with the original's SQL. The streams hear of it once
 //! it is committed.
 
+mod cleanup;
 mod commit;
 mod delete;
 mod opens;
@@ -190,6 +191,8 @@ pub struct Commands {
     state_dir: PathBuf,
     hub: Arc<Hub>,
     writer: Mutex<Option<Writer>>,
+    /// Woken after a command, which may have left work to carry out.
+    work: tokio::sync::Notify,
 }
 
 /// Reads a command as its contract declares it, with what surrounds its texts
@@ -243,6 +246,7 @@ impl Commands {
             state_dir: state_dir.to_owned(),
             hub,
             writer: Mutex::new(None),
+            work: tokio::sync::Notify::new(),
         }
     }
 
@@ -274,6 +278,7 @@ impl Commands {
         // Still holding the writer, so that commits are told in order.
         if !events.is_empty() {
             self.hub.publish(&events);
+            self.work.notify_one();
         }
         Ok(answer)
     }
@@ -338,6 +343,7 @@ impl Writer {
         database.pragma_update(None, "foreign_keys", true)?;
         database.pragma_update(None, "synchronous", "NORMAL")?;
         start_log(&mut database, now_millis())?;
+        cleanup::requeue(&database, now_millis())?;
         Ok(Self {
             database,
             _owned: owned,

@@ -16,8 +16,9 @@ use serde_json::json;
 use wire_rpc::{Options, Router};
 
 use crate::assets::Assets;
-use crate::auth::http::{Auth, trace_id};
-use crate::auth::now_millis;
+use crate::auth::http::{Auth, Session, internal, scope_required, trace_id};
+use crate::auth::{Asked, now_millis};
+use crate::cors::Cors;
 use crate::environment::Environment;
 use crate::live::Hub;
 use crate::rpc::Caller;
@@ -58,7 +59,7 @@ async fn environment_descriptor(State(state): State<AppState>) -> Response {
 async fn rpc_socket(
     State(state): State<AppState>,
     Query(query): Query<HashMap<String, String>>,
-    headers: HeaderMap,
+    asked: Asked,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
     let version = query
@@ -67,11 +68,21 @@ async fn rpc_socket(
     if let Err(response) = check_protocol_version(version) {
         return response;
     }
-    let session = match state.auth.authenticate_upgrade(&headers, &query, "rpc") {
-        Ok(session) => session,
-        Err(failure) => return failure.into_response(),
+    let headers = asked.headers.clone();
+    let (session, query) = {
+        let verified = state.auth.off_thread(move |auth| {
+            let session = auth.authenticate_upgrade(&asked, &query, "rpc");
+            Ok((session.map_err(IntoResponse::into_response)?, query))
+        });
+        match verified.await {
+            Ok(verified) => verified,
+            Err(refused) => return refused,
+        }
     };
     let Ok(upgrade) = upgrade else {
+        // The original counts this as a socket that closed at once.
+        let sessions = &state.auth.sessions;
+        drop(sessions.connect(&session.session_id, now_millis()));
         return StatusCode::BAD_REQUEST.into_response();
     };
     let options = Options {
@@ -90,9 +101,15 @@ async fn rpc_socket(
         ),
     };
     upgrade.on_upgrade(move |socket| async move {
-        let session = &caller.session.session_id;
-        let _connected = state.auth.sessions.connect(session, now_millis());
-        serve_socket(socket, state.rpc, caller, options).await;
+        let sessions = &state.auth.sessions;
+        let Session {
+            session_id,
+            proof_key_thumbprint,
+            ..
+        } = caller.session.clone();
+        let _connected = sessions.connect(&session_id, now_millis());
+        let ended = sessions.ended(&session_id, proof_key_thumbprint.as_deref());
+        serve_socket(socket, state.rpc, caller, options, ended).await;
     })
 }
 
@@ -102,41 +119,20 @@ const ORCHESTRATION_PROTOCOL_HEADER: &str = "x-t3-orchestration-protocol";
 
 /// Refuses a request to read threads. Checks run in the reference's order:
 /// credentials, then the protocol version, then the permission.
-fn refuse_reader(auth: &Auth, headers: &HeaderMap) -> Option<Response> {
-    let session = match auth.authenticate_request(headers) {
-        Ok(session) => session,
-        Err(failure) => return Some(failure.into_response()),
+async fn refuse_reader(auth: &Arc<Auth>, asked: Asked) -> Option<Response> {
+    let checked = auth.off_thread(move |auth| Ok((auth.signed_in(&asked)?, asked)));
+    let (session, asked) = match checked.await {
+        Ok(checked) => checked,
+        Err(refused) => return Some(refused),
     };
-    let version = headers
-        .get(ORCHESTRATION_PROTOCOL_HEADER)
-        .and_then(|value| value.to_str().ok());
+    let version = asked.header(ORCHESTRATION_PROTOCOL_HEADER);
     if version != Some(ORCHESTRATION_PROTOCOL_VERSION.to_string().as_str()) {
         return Some((StatusCode::BAD_REQUEST, [(VARY, "Origin")]).into_response());
     }
     if session.scopes.iter().any(|scope| scope == SHELL_SCOPE) {
         return None;
     }
-    let body = json!({
-        "_tag": "EnvironmentScopeRequiredError",
-        "code": "insufficient_scope",
-        "requiredScope": SHELL_SCOPE,
-        "requiredPermission": SHELL_SCOPE,
-        "traceId": trace_id(),
-    });
-    Some((StatusCode::FORBIDDEN, axum::Json(body)).into_response())
-}
-
-/// A failure the reader is told only the kind of.
-fn internal(reason: &str, error: &str) -> Response {
-    let trace_id = trace_id();
-    eprintln!("{reason} traceId={trace_id}: {error}");
-    let body = json!({
-        "_tag": "EnvironmentInternalError",
-        "code": "internal_error",
-        "reason": reason,
-        "traceId": trace_id,
-    });
-    (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(body)).into_response()
+    Some(scope_required(SHELL_SCOPE))
 }
 
 const READER_HEADERS: [(HeaderName, &str); 2] = [
@@ -148,9 +144,9 @@ const READER_HEADERS: [(HeaderName, &str); 2] = [
 async fn shell_snapshot(
     State(state): State<AppState>,
     Query(query): Query<HashMap<String, String>>,
-    headers: HeaderMap,
+    asked: Asked,
 ) -> Response {
-    if let Some(refused) = refuse_reader(&state.auth, &headers) {
+    if let Some(refused) = refuse_reader(&state.auth, asked).await {
         return refused;
     }
     let flag = |key: &str| query.get(key).is_some_and(|value| value == "1");
@@ -184,11 +180,11 @@ async fn shell_snapshot(
 /// Reads of one thread, by what the address ends with.
 async fn thread_view(
     state: AppState,
-    headers: HeaderMap,
+    asked: Asked,
     reason: &'static str,
     read: impl FnOnce(&ShellStore) -> Result<Response, ThreadError> + Send + 'static,
 ) -> Response {
-    if let Some(refused) = refuse_reader(&state.auth, &headers) {
+    if let Some(refused) = refuse_reader(&state.auth, asked).await {
         return refused;
     }
     let store = state.shell;
@@ -213,10 +209,10 @@ type ThreadQuery = Query<HashMap<String, String>>;
 async fn thread_snapshot(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    asked: Asked,
 ) -> Response {
     let reason = "orchestration_thread_snapshot_failed";
-    thread_view(state, headers, reason, move |store| {
+    thread_view(state, asked, reason, move |store| {
         let body = thread::http_whole(store, &id)?;
         Ok((READER_HEADERS, axum::Json(body)).into_response())
     })
@@ -227,11 +223,11 @@ async fn thread_bounded(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Query(query): ThreadQuery,
-    headers: HeaderMap,
+    asked: Asked,
 ) -> Response {
     let reason = "orchestration_thread_history_failed";
-    let known = headers.get(IF_NONE_MATCH).cloned();
-    thread_view(state, headers, reason, move |store| {
+    let known = asked.headers.get(IF_NONE_MATCH).cloned();
+    thread_view(state, asked, reason, move |store| {
         let snapshot = thread::http_bounded(store, &id, &query)?;
         let caching = [
             (ETAG, snapshot.etag.as_str()),
@@ -261,10 +257,10 @@ async fn thread_history(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Query(query): ThreadQuery,
-    headers: HeaderMap,
+    asked: Asked,
 ) -> Response {
     let reason = "orchestration_thread_history_failed";
-    thread_view(state, headers, reason, move |store| {
+    thread_view(state, asked, reason, move |store| {
         if !thread::is_history_query(&query) {
             return Ok(StatusCode::BAD_REQUEST.into_response());
         }
@@ -307,8 +303,8 @@ async fn not_found() -> Response {
         .into_response()
 }
 
-pub fn app(state: AppState) -> HttpRouter {
-    HttpRouter::new()
+pub fn app(state: AppState, cors: Cors) -> HttpRouter {
+    let routes = HttpRouter::new()
         .merge(crate::auth::http::routes().with_state(state.auth.clone()))
         .route("/.well-known/t3/environment", get(environment_descriptor))
         .route("/api/orchestration/shell", get(shell_snapshot))
@@ -324,7 +320,16 @@ pub fn app(state: AppState) -> HttpRouter {
         .route("/api/assets/{*rest}", get(asset))
         .route("/ws", get(rpc_socket))
         .fallback(not_found)
-        .with_state(state)
+        .method_not_allowed_fallback(not_found)
+        .with_state(state);
+    // Around the router, not on its routes, or it would add an `Allow` header
+    // to the answers made there.
+    HttpRouter::new()
+        .fallback_service(routes)
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::new(cors),
+            crate::cors::apply,
+        ))
 }
 
 #[cfg(test)]

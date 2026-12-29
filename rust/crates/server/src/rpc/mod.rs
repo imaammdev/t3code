@@ -12,12 +12,14 @@ use std::sync::Arc;
 
 use futures::{Stream, StreamExt};
 use serde_json::{Value, json};
+use tokio::sync::broadcast;
 use wire_rpc::{Call, Failure, Router, StreamItem, UnaryResult};
 
 pub use methods::{LEGACY_SCOPE_PARENTS, METHODS};
 
 use crate::assets::Assets;
 use crate::auth::http::{Auth, Session};
+use crate::auth::sessions::Change;
 use crate::auth::{access, now_millis, to_iso};
 use crate::commands::{self, Commands};
 use crate::config_stream;
@@ -53,17 +55,21 @@ pub fn method(tag: &str) -> Option<&'static Method> {
         .map(|index| &METHODS[index])
 }
 
+/// The original scope a fine-grained permission grew out of.
+pub(crate) fn legacy_scope(permission: &str) -> &str {
+    LEGACY_SCOPE_PARENTS
+        .iter()
+        .find(|(scope, _)| *scope == permission)
+        .map_or(permission, |(_, parent)| *parent)
+}
+
 /// The typed error a client gets when its session lacks a permission. It names
 /// the original scope too, for clients that predate fine-grained permissions.
 pub fn authorization_error(required: &str) -> Value {
-    let legacy = LEGACY_SCOPE_PARENTS
-        .iter()
-        .find(|(scope, _)| *scope == required)
-        .map_or(required, |(_, parent)| *parent);
     json!({
         "_tag": "EnvironmentAuthorizationError",
         "message": format!("The authenticated token is missing required scope: {required}."),
-        "requiredScope": legacy,
+        "requiredScope": legacy_scope(required),
         "requiredPermission": required,
     })
 }
@@ -82,12 +88,15 @@ fn require(session: &Session, permission: &str) -> Result<(), Failure> {
 }
 
 /// With `T3CODE_TRACE_RPC=1`, prints each call a client makes: the quickest
-/// way to see what a client needs that is not ported yet.
+/// way to see what a client needs that is not ported yet. Only the names of
+/// what it carries, as the values can hold keys and tokens.
 fn trace(tag: &str, call: &Call) {
     static ENABLED: std::sync::LazyLock<bool> =
         std::sync::LazyLock::new(|| std::env::var_os("T3CODE_TRACE_RPC").is_some());
     if *ENABLED {
-        eprintln!("rpc {tag} {}", call.payload);
+        let fields = call.payload.as_object().into_iter().flatten();
+        let names: Vec<&str> = fields.map(|(name, _)| name.as_str()).collect();
+        eprintln!("rpc {tag} {}", names.join(","));
     }
 }
 
@@ -243,13 +252,51 @@ fn opening(
     })
 }
 
-fn access_snapshot(auth: &Auth, session: &Session) -> Result<Vec<Value>, Failure> {
-    access::snapshot(&auth.sessions, &session.session_id, now_millis())
-        .map(|item| vec![item])
-        .map_err(|(message, error)| {
-            eprintln!("{message} {error}");
-            Failure::Fail(json!({ "_tag": "AuthAccessStreamError", "message": message }))
-        })
+async fn access_snapshot(
+    auth: &Arc<Auth>,
+    current: &Arc<str>,
+    revision: u64,
+) -> Result<Value, Failure> {
+    let (auth, current) = (auth.clone(), current.clone());
+    blocking(move || {
+        access::snapshot(&auth.sessions, &current, now_millis(), revision).map_err(
+            |(message, error)| {
+                eprintln!("{message} {error}");
+                Failure::Fail(json!({ "_tag": "AuthAccessStreamError", "message": message }))
+            },
+        )
+    })
+    .await
+}
+
+/// Who can sign in and who has, then each change to that.
+fn watch_access(auth: Arc<Auth>, current: &str) -> impl Stream<Item = StreamItem> + Send + use<> {
+    let current: Arc<str> = current.into();
+    // Watching starts first, so that no change falls between it and the list.
+    let changes = auth.sessions.changes();
+    let next = move |state: Option<(broadcast::Receiver<Change>, u64)>| {
+        let (auth, current) = (auth.clone(), current.clone());
+        async move {
+            let (mut changes, seen) = state?;
+            let revision = seen + 1;
+            let event = match seen {
+                0 => None,
+                _ => match changes.recv().await {
+                    Ok(change) => access::event(&change, &current, revision),
+                    // Too far behind to catch up change by change.
+                    Err(broadcast::error::RecvError::Lagged(_)) => None,
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                },
+            };
+            let item = match event {
+                Some(event) => Ok(event),
+                None => access_snapshot(&auth, &current, revision).await,
+            };
+            let state = item.is_ok().then_some((changes, revision));
+            Some((item, state))
+        }
+    };
+    futures::stream::unfold(Some((changes, 0)), next)
 }
 
 fn ported(services: Services) -> Methods {
@@ -395,8 +442,7 @@ fn ported(services: Services) -> Methods {
             opening(std::future::ready(Ok(lifecycle.events())))
         })
         .stream("subscribeAuthAccess", move |caller, _call| {
-            let auth = auth.clone();
-            opening(blocking(move || access_snapshot(&auth, &caller.session)))
+            watch_access(auth.clone(), &caller.session.session_id)
         })
         // This server starts no terminals and clones no projects yet, so both
         // lists are empty.
@@ -422,6 +468,7 @@ fn ported(services: Services) -> Methods {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::secrets::SecretStore;
     use crate::auth::sessions::SessionMethod;
 
     fn session(scopes: &[&str]) -> Session {
@@ -478,8 +525,10 @@ mod tests {
             environment_id: String::new(),
             dev_origin: None,
             extra_allowed_origins: vec![],
+            dev_token: None,
         };
         let nowhere = std::path::Path::new("/nowhere");
+        let secrets = tempfile::tempdir().unwrap();
         let environment = Environment::new(
             nowhere.into(),
             String::new(),
@@ -487,7 +536,11 @@ mod tests {
         );
         let hub = Arc::new(Hub::default());
         let services = Services {
-            auth: Arc::new(Auth::new(&config, crate::auth::sessions::tests::store())),
+            auth: Arc::new(Auth::new(
+                &config,
+                crate::auth::sessions::tests::store(),
+                SecretStore::open(secrets.path().to_owned()).unwrap(),
+            )),
             lifecycle: Arc::new(Lifecycle::starting(&environment, "")),
             environment: Arc::new(environment),
             shell: Arc::new(ShellStore::new(nowhere)),

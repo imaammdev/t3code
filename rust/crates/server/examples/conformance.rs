@@ -92,7 +92,8 @@ async fn upgrade(
             .filter_map(|(name, value)| Some((name.to_string(), value.to_str().ok()?.to_owned())))
             .collect(),
     };
-    upgrade.on_upgrade(move |socket| serve_socket(socket, router, (), options))
+    upgrade
+        .on_upgrade(move |socket| serve_socket(socket, router, (), options, std::future::pending()))
 }
 
 #[tokio::main]

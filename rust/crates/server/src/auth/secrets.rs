@@ -4,6 +4,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 pub struct SecretStore {
     directory: PathBuf,
@@ -36,28 +37,56 @@ impl SecretStore {
 
         let mut bytes = vec![0u8; length];
         getrandom::fill(&mut bytes).map_err(io::Error::other)?;
-        let temporary = self
-            .directory
-            .join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4()));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temporary)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        drop(file);
-
-        // A hard link fails if the name exists, so the first writer wins and
-        // nobody overwrites a key that tokens were already signed with.
-        let linked = fs::hard_link(&temporary, &path);
-        let _ = fs::remove_file(&temporary);
-        match linked {
+        match self.create(name, &bytes) {
             Ok(()) => Ok(bytes),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => read_if_present(&path)?
                 .ok_or_else(|| io::Error::other("secret vanished while it was being created")),
             Err(error) => Err(error),
         }
+    }
+
+    /// Writes a secret that must not exist yet. Of several writers one wins,
+    /// and the rest get `AlreadyExists`.
+    pub fn create(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        let path = self.path(name)?;
+        let temporary = self
+            .directory
+            .join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4()));
+        let written = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)
+            .and_then(|mut file| {
+                file.write_all(bytes)?;
+                file.sync_all()
+            })
+            // A hard link fails if the name exists, so nobody overwrites a key
+            // that tokens were already signed with.
+            .and_then(|()| fs::hard_link(&temporary, &path));
+        let _ = fs::remove_file(&temporary);
+        written
+    }
+
+    /// Removes secrets whose name starts with one of `prefixes` and that were
+    /// written before `cutoff`.
+    pub fn prune(&self, prefixes: &[String], cutoff: SystemTime) -> io::Result<()> {
+        let mut outcome = Ok(());
+        for entry in fs::read_dir(&self.directory)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let listed =
+                name.ends_with(".bin") && prefixes.iter().any(|prefix| name.starts_with(&**prefix));
+            let written = entry.metadata().and_then(|file| file.modified());
+            if listed && written.is_ok_and(|written| written < cutoff) {
+                match fs::remove_file(entry.path()) {
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => outcome = Err(error),
+                    _ => {}
+                }
+            }
+        }
+        outcome
     }
 }
 
@@ -101,5 +130,31 @@ mod tests {
         );
 
         assert!(store.get_or_create_random("../escape", 32).is_err());
+    }
+
+    #[test]
+    fn only_old_markers_are_pruned() {
+        let home = tempfile::tempdir().unwrap();
+        let store = SecretStore::open(home.path().to_owned()).unwrap();
+        for name in ["marker-1", "marker-2", "key"] {
+            store.create(name, b"x").unwrap();
+        }
+        let error = store.create("key", b"y").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        let old = SystemTime::now() - std::time::Duration::from_secs(60);
+        for name in ["marker-1", "key"] {
+            let file = fs::File::options()
+                .write(true)
+                .open(home.path().join(format!("{name}.bin")));
+            file.unwrap().set_modified(old).unwrap();
+        }
+        let cutoff = SystemTime::now() - std::time::Duration::from_secs(30);
+        store.prune(&["marker-".into()], cutoff).unwrap();
+        let mut left: Vec<_> = fs::read_dir(home.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["key.bin", "marker-2.bin"]);
     }
 }
