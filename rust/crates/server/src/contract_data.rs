@@ -56,6 +56,13 @@ fn describe(problem: &str, at: &[String]) -> String {
 /// The part of JSON Schema the exported payloads use.
 pub fn check(schema: &Value, value: &Value, at: &mut Vec<String>) -> Result<(), String> {
     if let Some(members) = schema["anyOf"].as_array() {
+        // An optional field: what is wrong is wrong with the one form it can have.
+        if let [member, other] = members.as_slice()
+            && other["type"] == "null"
+            && !value.is_null()
+        {
+            return check(member, value, at);
+        }
         // The member that shares the value's tag explains best what is wrong with it.
         let tag = value.get("_tag").or_else(|| value.get("type"));
         let named = members.iter().find(|member| {

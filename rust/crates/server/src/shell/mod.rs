@@ -20,12 +20,14 @@ use sha2::{Digest, Sha256};
 use wire_rpc::{Failure, StreamItem};
 
 pub use store::ShellStore;
-pub(crate) use store::open_to_read;
+pub(crate) use store::{
+    Param, Query, ReadError, holds_cursor, newest_log, open_to_read, rows, run, with_placeholders,
+};
+pub(crate) use thread::{document, model_selection};
+pub(crate) use tools::{MAX_PARSED_BYTES, t3_tool, unwrap_result};
 pub use wire::WireOptions;
 
-use store::ReadError;
-
-type Object = Map<String, Value>;
+pub(crate) type Object = Map<String, Value>;
 
 struct Contract {
     schema_version: Value,
@@ -94,6 +96,64 @@ fn project_identities_digest(snapshot: &Object) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(hash.finalize())
 }
 
+/// The typed error of the methods that list threads.
+pub(crate) fn failed(message: &str, error: &ReadError) -> Failure {
+    eprintln!("{message}: {error}");
+    Failure::Fail(json!({
+        "_tag": "OrchestrationV2GetShellSnapshotError",
+        "message": message,
+    }))
+}
+
+/// Answers a method that lists threads, in the short form the caller reads.
+fn answer(
+    read: Result<Object, ReadError>,
+    payload: &Value,
+    message: &str,
+) -> Result<Value, Failure> {
+    let options = WireOptions::parse(payload);
+    let (mut listed, ids) = wire::shorten(read.map_err(|error| failed(message, &error))?, options);
+    wire::mark(&mut listed, ids, options);
+    Ok(listed.into())
+}
+
+/// `orchestration.getThreadFamily`.
+pub fn family(store: &ShellStore, payload: &Value) -> Result<Value, Failure> {
+    let member = payload["threadId"].as_str().unwrap_or_default();
+    answer(
+        store.family(member),
+        payload,
+        "Failed to load the thread family",
+    )
+}
+
+/// `orchestration.getArchivedShellSnapshot`.
+pub fn archive(store: &ShellStore, payload: &Value) -> Result<Value, Failure> {
+    answer(
+        store.archive(),
+        payload,
+        "Failed to load archived thread snapshot",
+    )
+}
+
+/// `orchestration.getOlderSettledThreads`.
+pub fn older_settled(store: &ShellStore, payload: &Value) -> Result<Value, Failure> {
+    answer(
+        store.older_settled(payload),
+        payload,
+        "Failed to load older settled threads",
+    )
+}
+
+impl WireOptions {
+    fn parse(payload: &Value) -> Self {
+        Self {
+            compact: payload["compactShell"] == true,
+            intern: payload["compactIds"] == true,
+        }
+    }
+}
+
 struct Subscription {
     cursor: Option<Cursor>,
     event_log_id: Option<String>,
@@ -119,10 +179,7 @@ impl Subscription {
                 idle_subagents: flag("omitIdleSubagents"),
                 older_settled: flag("omitOlderSettled"),
             },
-            options: WireOptions {
-                compact: flag("compactShell"),
-                intern: flag("compactIds"),
-            },
+            options: WireOptions::parse(payload),
         }
     }
 }
@@ -148,12 +205,8 @@ pub fn subscribe(
                 }
             }
             Ok(Err(error)) => {
-                eprintln!("shell stream: {error}");
-                stream::iter([Err(Failure::Fail(json!({
-                    "_tag": "OrchestrationV2GetShellSnapshotError",
-                    "message": "Failed to prepare the application shell stream",
-                })))])
-                .boxed()
+                let message = "Failed to prepare the application shell stream";
+                stream::iter([Err(failed(message, &error))]).boxed()
             }
             Err(panicked) => stream::iter([Err(Failure::Die(panicked.to_string().into()))]).boxed(),
         }
@@ -205,4 +258,4 @@ fn initial_items(store: &ShellStore, subscription: &Subscription) -> Result<Init
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

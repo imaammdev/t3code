@@ -74,7 +74,7 @@ pub fn t3_tool(name: &str) -> Option<&'static str> {
         .map(String::as_str)
 }
 
-const MAX_PARSED_BYTES: usize = 16_384;
+pub(crate) const MAX_PARSED_BYTES: usize = 16_384;
 const MAX_BLOCKS: usize = 32;
 const MAX_DEPTH: usize = 4;
 const MAX_NODES: usize = 128;
@@ -89,9 +89,24 @@ struct Budget {
 }
 
 #[derive(Default)]
-struct Envelope {
-    data: Option<Value>,
-    failed: bool,
+pub(crate) struct Envelope {
+    pub data: Option<Value>,
+    pub failed: bool,
+}
+
+/// What a tool answered, read from at most `bytes` of text. There is no data
+/// when that was not enough.
+pub(crate) fn unwrap_result(output: &Value, bytes: usize) -> Envelope {
+    let mut budget = Budget {
+        bytes,
+        nodes: MAX_NODES,
+        exceeded: false,
+    };
+    let mut result = read_result(output, &mut budget, 0);
+    if budget.exceeded {
+        result.data = None;
+    }
+    result
 }
 
 /// Unwraps a tool result from the text, content blocks and objects providers
@@ -198,13 +213,8 @@ pub fn is_reply(tool_name: Option<&str>, output: &Value) -> bool {
     if !message && !page {
         return false;
     }
-    let mut budget = Budget {
-        bytes: MAX_PARSED_BYTES,
-        nodes: MAX_NODES,
-        exceeded: false,
-    };
-    let result = read_result(output, &mut budget, 0);
-    if result.failed || budget.exceeded {
+    let result = unwrap_result(output, MAX_PARSED_BYTES);
+    if result.failed {
         return false;
     }
     result

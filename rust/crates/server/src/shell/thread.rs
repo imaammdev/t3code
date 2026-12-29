@@ -21,7 +21,7 @@ pub struct Rows {
     pub pending_items: Vec<Object>,
 }
 
-fn document(text: &Value, what: &str) -> Result<Value, ReadError> {
+pub(crate) fn document(text: &Value, what: &str) -> Result<Value, ReadError> {
     let text = text
         .as_str()
         .ok_or_else(|| ReadError::Document(format!("{what} is empty")))?;

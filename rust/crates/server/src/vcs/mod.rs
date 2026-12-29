@@ -44,7 +44,7 @@ static ORDER: LazyLock<HashMap<char, (usize, usize)>> = LazyLock::new(|| {
 
 /// File names in the order the original's `localeCompare` puts them. Letters
 /// outside Latin follow by code point.
-fn compare_names(a: &str, b: &str) -> Ordering {
+pub fn compare_names(a: &str, b: &str) -> Ordering {
     let rank = |c: char| ORDER.get(&c).copied().unwrap_or((c as usize + 0x1000, 0));
     let groups = |text: &str| text.chars().map(|c| rank(c).0).collect::<Vec<_>>();
     let places = |text: &str| text.chars().map(|c| rank(c).1).collect::<Vec<_>>();

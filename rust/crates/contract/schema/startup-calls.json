@@ -463,6 +463,264 @@
       },
       "required": ["cwd"],
       "additionalProperties": true
+    },
+    "orchestration.subscribeThread": {
+      "type": "object",
+      "properties": {
+        "threadId": {
+          "type": "string"
+        },
+        "afterSequence": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "eventLogId": {
+          "type": "string"
+        },
+        "requestCompletionMarker": {
+          "type": "boolean"
+        },
+        "acceptBoundedSnapshot": {
+          "type": "boolean"
+        },
+        "acceptDeferredWork": {
+          "type": "boolean"
+        },
+        "acceptDeferredTurns": {
+          "type": "boolean"
+        },
+        "acceptCompactTurnItems": {
+          "type": "boolean"
+        },
+        "acceptDedupedBodies": {
+          "type": "boolean"
+        },
+        "acceptCompactIds": {
+          "type": "boolean"
+        },
+        "acceptTextDeltas": {
+          "type": "boolean"
+        },
+        "acceptCompactItemBodies": {
+          "type": "boolean"
+        },
+        "acceptPrunedOffWindowMessages": {
+          "type": "boolean"
+        },
+        "acceptHistoryGap": {
+          "type": "boolean"
+        }
+      },
+      "required": ["threadId"],
+      "additionalProperties": true
+    },
+    "orchestration.subscribePromptSuggestion": {
+      "type": "object",
+      "properties": {
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": ["threadId"],
+      "additionalProperties": true
+    },
+    "orchestration.getThreadProjection": {
+      "type": "object",
+      "properties": {
+        "threadId": {
+          "type": "string"
+        },
+        "acceptPrunedOffWindowMessages": {
+          "type": "boolean"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "runs",
+              "attempts",
+              "nodes",
+              "subagents",
+              "providerSessions",
+              "providerThreads",
+              "providerTurns",
+              "runtimeRequests",
+              "messages",
+              "plans",
+              "turnItems",
+              "checkpointScopes",
+              "checkpoints",
+              "contextHandoffs",
+              "contextTransfers"
+            ]
+          }
+        },
+        "subagentId": {
+          "type": "string"
+        },
+        "omitCheckpointFiles": {
+          "type": "boolean"
+        }
+      },
+      "required": ["threadId"],
+      "additionalProperties": true
+    },
+    "orchestration.getThreadTitles": {
+      "type": "object",
+      "properties": {
+        "threadIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["threadIds"],
+      "additionalProperties": true
+    },
+    "orchestration.getThreadLinkMetadata": {
+      "type": "object",
+      "properties": {
+        "threadIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["threadIds"],
+      "additionalProperties": true
+    },
+    "orchestration.getTurnItem": {
+      "type": "object",
+      "properties": {
+        "threadId": {
+          "type": "string"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["threadId", "itemId"],
+      "additionalProperties": true
+    },
+    "orchestration.getThreadFamily": {
+      "type": "object",
+      "properties": {
+        "threadId": {
+          "type": "string"
+        },
+        "compactShell": {
+          "type": "boolean"
+        },
+        "compactIds": {
+          "type": "boolean"
+        }
+      },
+      "required": ["threadId"],
+      "additionalProperties": true
+    },
+    "orchestration.getArchivedShellSnapshot": {
+      "type": "object",
+      "properties": {
+        "compactShell": {
+          "type": "boolean"
+        },
+        "compactIds": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "orchestration.getOlderSettledThreads": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "type": "object",
+          "properties": {
+            "settledAt": {
+              "type": "string"
+            },
+            "threadId": {
+              "type": "string"
+            }
+          },
+          "required": ["settledAt"],
+          "additionalProperties": true
+        },
+        "projectIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "compactShell": {
+          "type": "boolean"
+        },
+        "compactIds": {
+          "type": "boolean"
+        }
+      },
+      "required": ["before", "limit"],
+      "additionalProperties": true
+    },
+    "thread.visit": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["thread.visit"]
+        },
+        "commandId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "visitedAt": {
+          "type": "string"
+        },
+        "opened": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "searchQuery": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["type", "commandId", "threadId", "visitedAt"],
+      "additionalProperties": true
     }
   },
   "collation": [

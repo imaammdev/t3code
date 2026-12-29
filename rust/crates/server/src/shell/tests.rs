@@ -3,17 +3,18 @@ use tempfile::TempDir;
 
 use super::*;
 
-const AT: &str = "2026-01-02T03:04:05.000Z";
+pub(crate) const AT: &str = "2026-01-02T03:04:05.000Z";
 const LOG: &str = "aaaa";
 
-struct State {
-    directory: TempDir,
-    database: Connection,
+/// A state directory with a database like the original's, for tests to fill.
+pub(crate) struct State {
+    pub directory: TempDir,
+    pub database: Connection,
 }
 
 impl State {
     /// One project, two threads and three events, in a log that began once before.
-    fn new() -> Self {
+    pub fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let database = Connection::open(directory.path().join("statev2.sqlite")).unwrap();
         database.execute_batch(contract::STATE_TABLES_SQL).unwrap();
@@ -68,7 +69,7 @@ impl State {
             .unwrap();
     }
 
-    fn add_thread(&self, id: &str, more: Value) {
+    pub fn add_thread(&self, id: &str, more: Value) {
         let mut thread = json!({
             "createdBy": "user",
             "creationSource": "web",
@@ -107,7 +108,7 @@ impl State {
             .unwrap();
     }
 
-    fn store(&self) -> ShellStore {
+    pub fn store(&self) -> ShellStore {
         ShellStore::new(self.directory.path())
     }
 

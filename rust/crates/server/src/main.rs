@@ -12,6 +12,7 @@ use server::assets::Assets;
 use server::auth::http::{Auth, AuthConfig, ServerMode};
 use server::auth::sessions::{IssueInput, STANDARD_CLIENT_SCOPES, SessionMethod};
 use server::auth::{now_millis, to_iso};
+use server::commands::Commands;
 use server::environment::Environment;
 use server::lifecycle::Lifecycle;
 use server::rpc::Services;
@@ -93,6 +94,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         shell: shell.clone(),
         assets: assets.clone(),
         lifecycle: Arc::new(lifecycle),
+        commands: Arc::new(Commands::new(&config.state_dir)),
     };
     let state = AppState {
         auth,

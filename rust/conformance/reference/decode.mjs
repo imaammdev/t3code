@@ -37,20 +37,30 @@ for (const probe of probes) {
   else counts.defects += 1;
 }
 console.log("unary calls that decode:", decodedCalls);
-const descriptor = probes.find((p) => p.name === "descriptor").body;
-const d = Schema.decodeUnknownSync(env.ExecutionEnvironmentDescriptor)(descriptor);
-console.log("descriptor decodes; capabilities:", JSON.stringify(d.capabilities));
+const descriptor = probes.find((p) => p.name === "descriptor")?.body;
+if (descriptor !== undefined) {
+  const d = Schema.decodeUnknownSync(env.ExecutionEnvironmentDescriptor)(descriptor);
+  console.log("descriptor decodes; capabilities:", JSON.stringify(d.capabilities));
+}
 
-const { OrchestrationV2ShellHttpSnapshot, OrchestrationV2ShellResumable } = await import(
+const contract = await import(
   NodeURL.pathToFileURL(NodePath.join(repo, "packages/contracts/src/orchestrationV2.ts")).href
 );
+const { OrchestrationV2ShellHttpSnapshot, OrchestrationV2ShellResumable } = contract;
+const THREADS = [
+  [/^[^/?]+$/, contract.OrchestrationV2ThreadDetailSnapshot],
+  [/^[^/?]+\/bounded/, contract.OrchestrationV2ThreadBoundedSnapshot],
+  [/^[^/?]+\/history/, contract.OrchestrationV2ThreadHistoryPage],
+].map(([route, schema]) => [route, Schema.decodeUnknownSync(Schema.toCodecJson(schema))]);
+const threadBodies = {};
 const shapeOf = (item) => {
+  if (item === null) return "nothing";
   const snapshot = item.snapshot ?? item;
   const threads = snapshot.threads ? `(${snapshot.threads.length} threads)` : "";
   return `${item.type ?? item.kind ?? "body"}${threads}`;
 };
 for (const probe of probes) {
-  if (Array.isArray(probe.items)) {
+  if (Array.isArray(probe.items) && WsRpcGroup.requests.has(probe.tag)) {
     const schema = WsRpcGroup.requests.get(probe.tag).successSchema.success;
     const decode = Schema.decodeUnknownSync(Schema.toCodecJson(schema));
     console.log(probe.name, "decodes:", probe.items.map(decode).map(shapeOf).join(", "));
@@ -61,4 +71,11 @@ for (const probe of probes) {
     const decode = Schema.decodeUnknownSync(Schema.toCodecJson(schema));
     console.log(probe.name, "decodes:", shapeOf(decode(probe.body)));
   }
+  const route = probe.request?.path.split("/api/orchestration/threads/")[1];
+  if (route !== undefined && probe.status === 200) {
+    const [name, decode] = THREADS.find(([pattern]) => pattern.test(route));
+    decode(probe.body);
+    threadBodies[name.source] = (threadBodies[name.source] ?? 0) + 1;
+  }
 }
+console.log("thread bodies that decode:", threadBodies);

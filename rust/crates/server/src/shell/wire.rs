@@ -37,6 +37,13 @@ pub fn shorten(mut snapshot: Object, options: WireOptions) -> (Object, Vec<Strin
             }
         }
     }
+    if options.compact
+        && snapshot
+            .get("counts")
+            .is_some_and(|counts| *counts == json!([]))
+    {
+        snapshot.shift_remove("counts");
+    }
     let ids = if options.intern {
         intern(&mut snapshot)
     } else {

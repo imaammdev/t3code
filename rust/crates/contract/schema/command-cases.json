@@ -1,0 +1,62 @@
+[
+  {
+    "at": 1767225600000,
+    "query": null,
+    "opens": "{\"openedAt\":1767225600000,\"score\":1,\"picks\":[]}"
+  },
+  {
+    "at": 1767225900000,
+    "query": "Fix sidebar",
+    "opens": "{\"openedAt\":1767225900000,\"score\":1,\"picks\":[{\"query\":\"fix sidebar\",\"at\":1767225900000}],\"scoredAt\":1767225600000}"
+  },
+  {
+    "at": 1767226140000,
+    "query": "fix  SIDEBAR",
+    "opens": "{\"openedAt\":1767226140000,\"score\":1,\"picks\":[{\"query\":\"fix sidebar\",\"at\":1767226140000}],\"scoredAt\":1767225600000}"
+  },
+  {
+    "at": 1767226260000,
+    "query": "\"Ørsted’s Straße\"",
+    "opens": "{\"openedAt\":1767226260000,\"score\":1.9996218662037584,\"picks\":[{\"query\":\"orsted's straße\",\"at\":1767226260000},{\"query\":\"fix sidebar\",\"at\":1767226140000}]}"
+  },
+  {
+    "at": 1767312000000,
+    "query": "a very long query that is cut at thirty-two",
+    "opens": "{\"openedAt\":1767312000000,\"score\":2.9037503102520783,\"picks\":[{\"query\":\"a very long query that is cut at\",\"at\":1767312000000},{\"query\":\"orsted's straße\",\"at\":1767226260000},{\"query\":\"fix sidebar\",\"at\":1767226140000}]}"
+  },
+  {
+    "at": 1767312000001,
+    "query": "thirty-one letters then a rocket 🚀",
+    "opens": "{\"openedAt\":1767312000001,\"score\":2.9037503102520783,\"picks\":[{\"query\":\"thirty-one letters then a rocket\",\"at\":1767312000001},{\"query\":\"a very long query that is cut at\",\"at\":1767312000000},{\"query\":\"orsted's straße\",\"at\":1767226260000}],\"scoredAt\":1767312000000}"
+  },
+  {
+    "at": 1767311940000,
+    "query": "back",
+    "opens": "{\"openedAt\":1767312000001,\"score\":2.9037503102520783,\"picks\":[{\"query\":\"back\",\"at\":1767311940000},{\"query\":\"thirty-one letters then a rocket\",\"at\":1767312000001},{\"query\":\"a very long query that is cut at\",\"at\":1767312000000}],\"scoredAt\":1767312000000}"
+  },
+  {
+    "at": 1767484800000,
+    "query": "   ",
+    "opens": "{\"openedAt\":1767484800000,\"score\":3.6299953711089685,\"picks\":[{\"query\":\"back\",\"at\":1767311940000},{\"query\":\"thirty-one letters then a rocket\",\"at\":1767312000001},{\"query\":\"a very long query that is cut at\",\"at\":1767312000000}]}"
+  },
+  {
+    "at": 1768953600000,
+    "query": "ΣΊΣΥΦΟΣ İstanbul",
+    "opens": "{\"openedAt\":1768953600000,\"score\":2.564478675574134,\"picks\":[{\"query\":\"σισυφοσ istanbul\",\"at\":1768953600000},{\"query\":\"back\",\"at\":1767311940000},{\"query\":\"thirty-one letters then a rocket\",\"at\":1767312000001}]}"
+  },
+  {
+    "at": 1769212812345,
+    "query": "日本語 検索",
+    "opens": "{\"openedAt\":1769212812345,\"score\":3.2104952815633774,\"picks\":[{\"query\":\"日本語 検索\",\"at\":1769212812345},{\"query\":\"σισυφοσ istanbul\",\"at\":1768953600000}]}"
+  },
+  {
+    "at": 1772409600000,
+    "query": null,
+    "opens": "{\"openedAt\":1772409600000,\"score\":1.5140387205916384,\"picks\":[]}"
+  },
+  {
+    "at": 1772496000000,
+    "query": "thirty-one letters in this one🚀 x",
+    "opens": "{\"openedAt\":1772496000000,\"score\":2.440903311857462,\"picks\":[{\"query\":\"thirty-one letters in this one🚀\",\"at\":1772496000000}]}"
+  }
+]

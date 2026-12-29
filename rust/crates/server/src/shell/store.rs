@@ -1,5 +1,6 @@
 //! Reads the shell's rows from the original server's database.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
@@ -36,14 +37,14 @@ impl From<rusqlite::Error> for ReadError {
 }
 
 #[derive(Deserialize)]
-struct Query {
-    sql: String,
-    params: Vec<Param>,
+pub(crate) struct Query {
+    pub sql: String,
+    pub params: Vec<Param>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-enum Param {
+pub(crate) enum Param {
     /// Filled in by name when the query runs.
     Bind(String),
     /// A constant the original always binds here.
@@ -54,6 +55,8 @@ enum Param {
 #[serde(rename_all = "camelCase")]
 struct Queries {
     threads: Query,
+    family_threads: Query,
+    archived_threads: Query,
     forks: Query,
     fork_runs: Query,
     item_counts: Query,
@@ -62,6 +65,20 @@ struct Queries {
     pending_items_with_running: Query,
     index: Query,
     projects: Query,
+    /// Pages and counts of settled threads, by how the query is narrowed.
+    #[serde(flatten)]
+    older: HashMap<String, Query>,
+}
+
+/// Which threads to read.
+#[derive(Clone, Copy)]
+enum Which<'a> {
+    Active,
+    /// Active ones among these ids.
+    Among(&'a Value),
+    /// Active ones that share a root with this one.
+    FamilyOf(&'a str),
+    Archived,
 }
 
 static QUERIES: LazyLock<Queries> =
@@ -92,7 +109,7 @@ fn bound(value: &Value) -> SqlValue {
     }
 }
 
-fn rows(
+pub(crate) fn rows(
     connection: &Connection,
     sql: &str,
     params: &[&Value],
@@ -117,7 +134,7 @@ fn rows(
     Ok(rows)
 }
 
-fn run(
+pub(crate) fn run(
     connection: &Connection,
     query: &Query,
     binds: &[(&str, &Value)],
@@ -164,7 +181,7 @@ impl ShellStore {
     }
 
     /// Runs `read` in one transaction, so everything it reads agrees.
-    fn read<T>(
+    pub(crate) fn read<T>(
         &self,
         read: impl FnOnce(&Connection) -> Result<T, ReadError>,
     ) -> Result<T, ReadError> {
@@ -184,9 +201,9 @@ impl ShellStore {
         read(&transaction)
     }
 
-    /// Which run of the event log a cursor taken now belongs to. The original
-    /// starts a run each time it opens the database; this server writes no
-    /// events, so it goes on in the newest one.
+    /// Which run of the event log a cursor taken now belongs to. Each server
+    /// starts a run before its first event; this one goes on in the newest
+    /// until it has one to write.
     pub fn event_log_id(&self) -> Result<Option<String>, ReadError> {
         self.read(|connection| Ok(newest_log(connection)?))
     }
@@ -213,7 +230,7 @@ impl ShellStore {
             let ids = selection.as_ref().map(|selection| json!(selection.ids));
             Ok((
                 selection,
-                read_threads(connection, ids.as_ref())?,
+                read_threads(connection, ids.as_ref().map_or(Which::Active, Which::Among))?,
                 run(connection, &QUERIES.projects, &[])?,
                 latest_sequence(connection)?,
                 newest_log(connection)?,
@@ -245,9 +262,121 @@ impl ShellStore {
         }
         Ok(snapshot)
     }
+
+    /// The active threads that share a root with one of them.
+    pub fn family(&self, member: &str) -> Result<Object, ReadError> {
+        let (rows, sequence) = self.read(|connection| {
+            let rows = read_threads(connection, Which::FamilyOf(member))?;
+            Ok((rows, latest_sequence(connection)?))
+        })?;
+        Ok(listing(sequence, thread::shells(rows)?))
+    }
+
+    /// Every archived thread, with the projects.
+    pub fn archive(&self) -> Result<Object, ReadError> {
+        let (rows, projects, sequence) = self.read(|connection| {
+            Ok((
+                read_threads(connection, Which::Archived)?,
+                run(connection, &QUERIES.projects, &[])?,
+                latest_sequence(connection)?,
+            ))
+        })?;
+        let mut archive = Object::new();
+        archive.insert("schemaVersion".into(), CONTRACT.schema_version.clone());
+        archive.insert("snapshotSequence".into(), sequence.into());
+        archive.insert(
+            "projects".into(),
+            projects
+                .iter()
+                .map(project_shell)
+                .collect::<Result<_, _>>()?,
+        );
+        let threads = thread::shells(rows)?;
+        archive.insert(
+            "threads".into(),
+            threads.into_iter().map(Value::Object).collect(),
+        );
+        Ok(archive)
+    }
+
+    /// Settled threads the shell left out, or only how many each project has.
+    pub fn older_settled(&self, payload: &Value) -> Result<Object, ReadError> {
+        let before = &payload["before"];
+        let counting = payload["limit"] == 0;
+        let projects = payload["projectIds"].as_array();
+        let name = format!(
+            "older{}{}{}",
+            if counting { "Counts" } else { "Threads" },
+            if before["threadId"].is_null() {
+                "Below"
+            } else {
+                "After"
+            },
+            if projects.is_some() { "InProjects" } else { "" },
+        );
+        let query = &QUERIES.older[&name];
+        let mut params = Vec::new();
+        for param in &query.params {
+            match param {
+                Param::Value(value) => params.push(value),
+                Param::Bind(name) => match name.as_str() {
+                    "projectId" => params.extend(projects.into_iter().flatten()),
+                    "settledBefore" => params.push(&before["settledAt"]),
+                    "threadAfter" => params.push(&before["threadId"]),
+                    "limit" => params.push(&payload["limit"]),
+                    name => panic!("nothing is bound to {name}"),
+                },
+            }
+        }
+        let sql = match projects {
+            Some(projects) => with_placeholders(&query.sql, projects.len()),
+            None => query.sql.clone(),
+        };
+        let (found, threads, sequence) = self.read(|connection| {
+            let found = rows(connection, &sql, &params)?;
+            let threads = match counting || found.is_empty() {
+                true => Rows::default(),
+                false => {
+                    let ids = found.iter().map(|row| row["thread_id"].clone()).collect();
+                    read_threads(connection, Which::Among(&ids))?
+                }
+            };
+            Ok((found, threads, latest_sequence(connection)?))
+        })?;
+        let mut threads = thread::shells(threads)?;
+        threads.sort_by_key(|thread| {
+            found
+                .iter()
+                .position(|row| row["thread_id"] == thread["id"])
+        });
+        let counts: Vec<Value> = found
+            .iter()
+            .filter(|_| counting)
+            .map(|row| json!({ "projectId": row["project_id"], "count": row["count"] }))
+            .collect();
+        let mut page = listing(sequence, threads);
+        page.insert("counts".into(), counts.into());
+        Ok(page)
+    }
 }
 
-fn text_list(rows: &[Object], column: &str) -> Value {
+fn listing(sequence: i64, threads: Vec<Object>) -> Object {
+    let mut listing = Object::new();
+    listing.insert("snapshotSequence".into(), sequence.into());
+    listing.insert(
+        "threads".into(),
+        threads.into_iter().map(Value::Object).collect(),
+    );
+    listing
+}
+
+/// Widens a query exported with one id in its list to take `count` of them.
+pub(crate) fn with_placeholders(sql: &str, count: usize) -> String {
+    let places = vec!["?"; count].join(",");
+    sql.replacen("IN (?)", &format!("IN ({places})"), 1)
+}
+
+pub(crate) fn text_list(rows: &[Object], column: &str) -> Value {
     json!(
         rows.iter()
             .filter_map(|row| row[column].as_str())
@@ -257,10 +386,19 @@ fn text_list(rows: &[Object], column: &str) -> Value {
     .into()
 }
 
-fn read_threads(connection: &Connection, only: Option<&Value>) -> Result<Rows, ReadError> {
-    let threads = match only {
-        None => run(connection, &QUERIES.threads, &[])?,
-        Some(ids) => {
+fn read_threads(connection: &Connection, which: Which) -> Result<Rows, ReadError> {
+    let threads = match which {
+        Which::Active => run(connection, &QUERIES.threads, &[])?,
+        Which::Archived => run(connection, &QUERIES.archived_threads, &[])?,
+        Which::FamilyOf(member) => {
+            let member = Value::from(member);
+            run(
+                connection,
+                &QUERIES.family_threads,
+                &[("memberId", &member)],
+            )?
+        }
+        Which::Among(ids) => {
             let ids = Value::from(ids.to_string());
             let constants = QUERIES.threads.params.iter().map(|param| match param {
                 Param::Value(value) => value,
@@ -331,7 +469,7 @@ fn read_threads(connection: &Connection, only: Option<&Value>) -> Result<Rows, R
 }
 
 /// The newest event a shell can show.
-fn latest_sequence(connection: &Connection) -> Result<i64, rusqlite::Error> {
+pub(crate) fn latest_sequence(connection: &Connection) -> Result<i64, rusqlite::Error> {
     connection.query_row(
         "SELECT COALESCE(MAX(sequence), 0) FROM orchestration_events
            INDEXED BY idx_orchestration_events_application_high_water
@@ -344,7 +482,7 @@ fn latest_sequence(connection: &Connection) -> Result<i64, rusqlite::Error> {
 
 const LOG_PREFIX: &str = "event-log-run:";
 
-fn newest_log(connection: &Connection) -> Result<Option<String>, rusqlite::Error> {
+pub(crate) fn newest_log(connection: &Connection) -> Result<Option<String>, rusqlite::Error> {
     connection
         .query_row(
             "SELECT substr(projection_name, length(?1) + 1)
@@ -360,7 +498,10 @@ fn newest_log(connection: &Connection) -> Result<Option<String>, rusqlite::Error
 /// Whether the log holds what the cursor's reader saw. A database restored
 /// from a backup does not hold a cursor taken after it. The run a cursor names
 /// ends where the next run began.
-fn holds_cursor(connection: &Connection, cursor: &Cursor) -> Result<bool, rusqlite::Error> {
+pub(crate) fn holds_cursor(
+    connection: &Connection,
+    cursor: &Cursor,
+) -> Result<bool, rusqlite::Error> {
     let Some(id) = &cursor.event_log_id else {
         return Ok(true);
     };

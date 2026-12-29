@@ -5,8 +5,10 @@ use std::sync::Arc;
 
 use axum::Router as HttpRouter;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
-use axum::extract::{Query, State, WebSocketUpgrade};
-use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE, VARY};
+use axum::extract::{Path, Query, State, WebSocketUpgrade};
+use axum::http::header::{
+    ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_TYPE, ETAG, HeaderName, IF_NONE_MATCH, VARY,
+};
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -20,6 +22,7 @@ use crate::environment::Environment;
 use crate::rpc::Caller;
 use crate::settings::{CLIENT_CAPABILITIES_QUERY_PARAM, SettingsClient};
 use crate::shell::{self, Cursor, ShellStore, Trims, WireOptions};
+use crate::thread::{self, ThreadError};
 use crate::ws::{
     ACK_WINDOW_QUERY_PARAM, ORCHESTRATION_PROTOCOL_QUERY_PARAM, ORCHESTRATION_PROTOCOL_VERSION,
     check_protocol_version, parse_ack_window, serve_socket,
@@ -95,33 +98,58 @@ async fn rpc_socket(
 const SHELL_SCOPE: &str = "orchestration:read";
 const ORCHESTRATION_PROTOCOL_HEADER: &str = "x-t3-orchestration-protocol";
 
-/// The shell over HTTP, which a client loads before it opens the stream.
-/// Checks run in the reference's order: credentials, then the protocol
-/// version, then the permission.
-async fn shell_snapshot(
-    State(state): State<AppState>,
-    Query(query): Query<HashMap<String, String>>,
-    headers: HeaderMap,
-) -> Response {
-    let session = match state.auth.authenticate_request(&headers) {
+/// Refuses a request to read threads. Checks run in the reference's order:
+/// credentials, then the protocol version, then the permission.
+fn refuse_reader(auth: &Auth, headers: &HeaderMap) -> Option<Response> {
+    let session = match auth.authenticate_request(headers) {
         Ok(session) => session,
-        Err(failure) => return failure.into_response(),
+        Err(failure) => return Some(failure.into_response()),
     };
     let version = headers
         .get(ORCHESTRATION_PROTOCOL_HEADER)
         .and_then(|value| value.to_str().ok());
     if version != Some(ORCHESTRATION_PROTOCOL_VERSION.to_string().as_str()) {
-        return (StatusCode::BAD_REQUEST, [(VARY, "Origin")]).into_response();
+        return Some((StatusCode::BAD_REQUEST, [(VARY, "Origin")]).into_response());
     }
-    if !session.scopes.iter().any(|scope| scope == SHELL_SCOPE) {
-        let body = json!({
-            "_tag": "EnvironmentScopeRequiredError",
-            "code": "insufficient_scope",
-            "requiredScope": SHELL_SCOPE,
-            "requiredPermission": SHELL_SCOPE,
-            "traceId": trace_id(),
-        });
-        return (StatusCode::FORBIDDEN, axum::Json(body)).into_response();
+    if session.scopes.iter().any(|scope| scope == SHELL_SCOPE) {
+        return None;
+    }
+    let body = json!({
+        "_tag": "EnvironmentScopeRequiredError",
+        "code": "insufficient_scope",
+        "requiredScope": SHELL_SCOPE,
+        "requiredPermission": SHELL_SCOPE,
+        "traceId": trace_id(),
+    });
+    Some((StatusCode::FORBIDDEN, axum::Json(body)).into_response())
+}
+
+/// A failure the reader is told only the kind of.
+fn internal(reason: &str, error: &str) -> Response {
+    let trace_id = trace_id();
+    eprintln!("{reason} traceId={trace_id}: {error}");
+    let body = json!({
+        "_tag": "EnvironmentInternalError",
+        "code": "internal_error",
+        "reason": reason,
+        "traceId": trace_id,
+    });
+    (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(body)).into_response()
+}
+
+const READER_HEADERS: [(HeaderName, &str); 2] = [
+    (ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+    (VARY, "Accept-Encoding, Origin"),
+];
+
+/// The shell over HTTP, which a client loads before it opens the stream.
+async fn shell_snapshot(
+    State(state): State<AppState>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(refused) = refuse_reader(&state.auth, &headers) {
+        return refused;
     }
     let flag = |key: &str| query.get(key).is_some_and(|value| value == "1");
     let cursor = query
@@ -146,26 +174,110 @@ async fn shell_snapshot(
             .map_err(|error| error.to_string())
     });
     match read.await.unwrap_or_else(|panic| Err(panic.to_string())) {
-        Ok(body) => (
-            [
-                (ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
-                (VARY, "Accept-Encoding, Origin"),
-            ],
-            axum::Json(body),
-        )
-            .into_response(),
-        Err(reason) => {
-            let trace_id = trace_id();
-            eprintln!("shell snapshot failed traceId={trace_id}: {reason}");
-            let body = json!({
-                "_tag": "EnvironmentInternalError",
-                "code": "internal_error",
-                "reason": "orchestration_snapshot_failed",
-                "traceId": trace_id,
-            });
-            (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(body)).into_response()
-        }
+        Ok(body) => (READER_HEADERS, axum::Json(body)).into_response(),
+        Err(reason) => internal("orchestration_snapshot_failed", &reason),
     }
+}
+
+/// Reads of one thread, by what the address ends with.
+async fn thread_view(
+    state: AppState,
+    headers: HeaderMap,
+    reason: &'static str,
+    read: impl FnOnce(&ShellStore) -> Result<Response, ThreadError> + Send + 'static,
+) -> Response {
+    if let Some(refused) = refuse_reader(&state.auth, &headers) {
+        return refused;
+    }
+    let store = state.shell;
+    match tokio::task::spawn_blocking(move || read(&store)).await {
+        Ok(Ok(answer)) => answer,
+        Ok(Err(ThreadError::NotFound)) => {
+            let body = json!({
+                "_tag": "EnvironmentResourceNotFoundError",
+                "code": "not_found",
+                "reason": "thread_not_found",
+                "traceId": trace_id(),
+            });
+            (StatusCode::NOT_FOUND, axum::Json(body)).into_response()
+        }
+        Ok(Err(ThreadError::Read(error))) => internal(reason, &error.to_string()),
+        Err(panicked) => internal(reason, &panicked.to_string()),
+    }
+}
+
+type ThreadQuery = Query<HashMap<String, String>>;
+
+async fn thread_snapshot(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let reason = "orchestration_thread_snapshot_failed";
+    thread_view(state, headers, reason, move |store| {
+        let body = thread::http_whole(store, &id)?;
+        Ok((READER_HEADERS, axum::Json(body)).into_response())
+    })
+    .await
+}
+
+async fn thread_bounded(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): ThreadQuery,
+    headers: HeaderMap,
+) -> Response {
+    let reason = "orchestration_thread_history_failed";
+    let known = headers.get(IF_NONE_MATCH).cloned();
+    thread_view(state, headers, reason, move |store| {
+        let snapshot = thread::http_bounded(store, &id, &query)?;
+        let caching = [
+            (ETAG, snapshot.etag.as_str()),
+            (CACHE_CONTROL, "private, no-cache"),
+        ];
+        let known = known.as_ref().and_then(|known| known.to_str().ok());
+        if known.is_some_and(|known| etag_matches(known, &snapshot.etag)) {
+            return Ok((StatusCode::NOT_MODIFIED, READER_HEADERS, caching).into_response());
+        }
+        let json = [(CONTENT_TYPE, "application/json")];
+        Ok((READER_HEADERS, caching, json, snapshot.body).into_response())
+    })
+    .await
+}
+
+/// Whether an `If-None-Match` header names the tag. Weak tags match strong ones.
+fn etag_matches(header: &str, etag: &str) -> bool {
+    let bare = |tag: &str| {
+        let tag = tag.trim();
+        let weak = tag.strip_prefix("W/").or_else(|| tag.strip_prefix("w/"));
+        weak.unwrap_or(tag).to_owned()
+    };
+    header.trim() == "*" || header.split(',').any(|tag| bare(tag) == bare(etag))
+}
+
+async fn thread_history(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): ThreadQuery,
+    headers: HeaderMap,
+) -> Response {
+    let reason = "orchestration_thread_history_failed";
+    thread_view(state, headers, reason, move |store| {
+        if !thread::is_history_query(&query) {
+            return Ok(StatusCode::BAD_REQUEST.into_response());
+        }
+        let Some(page) = thread::http_history(store, &id, &query) else {
+            let body = json!({
+                "_tag": "EnvironmentRequestInvalidError",
+                "code": "invalid_request",
+                "reason": "invalid_history_cursor",
+                "traceId": trace_id(),
+            });
+            return Ok((StatusCode::BAD_REQUEST, axum::Json(body)).into_response());
+        };
+        Ok((READER_HEADERS, axum::Json(page?)).into_response())
+    })
+    .await
 }
 
 /// A signed file. The URL itself is the credential, so any page may load it.
@@ -198,8 +310,32 @@ pub fn app(state: AppState) -> HttpRouter {
         .merge(crate::auth::http::routes().with_state(state.auth.clone()))
         .route("/.well-known/t3/environment", get(environment_descriptor))
         .route("/api/orchestration/shell", get(shell_snapshot))
+        .route("/api/orchestration/threads/{id}", get(thread_snapshot))
+        .route(
+            "/api/orchestration/threads/{id}/bounded",
+            get(thread_bounded),
+        )
+        .route(
+            "/api/orchestration/threads/{id}/history",
+            get(thread_history),
+        )
         .route("/api/assets/{*rest}", get(asset))
         .route("/ws", get(rpc_socket))
         .fallback(not_found)
         .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tag_is_known_by_any_of_the_forms_a_client_sends() {
+        for header in ["\"a\"", "W/\"a\"", "\"b\", w/\"a\"", " * "] {
+            assert!(etag_matches(header, "\"a\""), "{header}");
+        }
+        for header in ["", "\"b\"", "a"] {
+            assert!(!etag_matches(header, "\"a\""), "{header}");
+        }
+    }
 }

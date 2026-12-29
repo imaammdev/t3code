@@ -28,6 +28,18 @@ pub const STARTUP_CASES_JSON: &str = include_str!("../schema/startup-cases.json"
 /// The SQL the original reads thread and project shells with, and what each
 /// `?` stands for.
 pub const SHELL_QUERIES_JSON: &str = include_str!("../schema/shell-queries.json");
+/// Paging limits, shortening limits and patterns for opening a thread.
+pub const THREAD_JSON: &str = include_str!("../schema/thread.json");
+/// How each stored thread record decodes, as numbered nodes.
+pub const THREAD_CODECS_JSON: &str = include_str!("../schema/thread-codecs.json");
+/// The SQL the original reads one thread with, and what each `?` stands for.
+pub const THREAD_QUERIES_JSON: &str = include_str!("../schema/thread-queries.json");
+/// Records, items and histories with the original's own answers, for tests.
+pub const THREAD_CASES_JSON: &str = include_str!("../schema/thread-cases.json");
+/// The SQL that records a visit to a thread, and how the text it was found with folds.
+pub const COMMANDS_JSON: &str = include_str!("../schema/commands.json");
+/// Opens of a thread with the original's own stats after each, for tests.
+pub const COMMAND_CASES_JSON: &str = include_str!("../schema/command-cases.json");
 /// The tables and indexes that SQL names, for tests to run it against.
 pub const STATE_TABLES_SQL: &str = include_str!("../schema/state-tables.sql");
 /// The upstream release whose wire contract this crate was exported from.

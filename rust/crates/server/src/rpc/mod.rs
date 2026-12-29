@@ -19,6 +19,7 @@ pub use methods::{LEGACY_SCOPE_PARENTS, METHODS};
 use crate::assets::Assets;
 use crate::auth::http::{Auth, Session};
 use crate::auth::{access, now_millis, to_iso};
+use crate::commands::Commands;
 use crate::config_stream;
 use crate::contract_data::check_payload;
 use crate::environment::Environment;
@@ -26,6 +27,7 @@ use crate::lifecycle::Lifecycle;
 use crate::project_file;
 use crate::settings::{Settings, SettingsClient};
 use crate::shell::{self, ShellStore};
+use crate::thread;
 use crate::trace_diagnostics;
 use crate::vcs;
 
@@ -142,6 +144,23 @@ impl Methods {
         self
     }
 
+    /// Registers a method that only reads the state database.
+    pub fn read(
+        self,
+        tag: &'static str,
+        store: &Arc<ShellStore>,
+        read: fn(&ShellStore, &Value) -> UnaryResult,
+    ) -> Self {
+        let store = store.clone();
+        self.unary(tag, move |_caller, call| {
+            let store = store.clone();
+            blocking(move || {
+                check_payload(tag, &call.payload)?;
+                read(&store, &call.payload)
+            })
+        })
+    }
+
     /// Finishes the router. Contract methods with no handler yet still check
     /// the caller's permission, then say plainly that they are not ported.
     pub fn build(mut self) -> Router<Caller> {
@@ -187,6 +206,7 @@ pub struct Services {
     pub shell: Arc<ShellStore>,
     pub assets: Arc<Assets>,
     pub lifecycle: Arc<Lifecycle>,
+    pub commands: Arc<Commands>,
 }
 
 /// Every method ported so far.
@@ -232,12 +252,15 @@ fn ported(services: Services) -> Methods {
         shell,
         assets,
         lifecycle,
+        commands,
     } = services;
     let for_settings = environment.clone();
     let for_stream = environment.clone();
     let for_files = environment.clone();
     let for_traces = environment.clone();
     let for_vcs = environment.clone();
+    let for_threads = shell.clone();
+    let opened = shell.clone();
     let terminal_manager_id = uuid::Uuid::new_v4().to_string();
     Methods::new()
         .unary("server.probe", |_caller, _call| async {
@@ -265,6 +288,55 @@ fn ported(services: Services) -> Methods {
         .stream("orchestration.subscribeShell", move |_caller, call| {
             shell::subscribe(shell.clone(), call.payload)
         })
+        .stream("orchestration.subscribeThread", move |_caller, call| {
+            let store = opened.clone();
+            opening(blocking(move || {
+                check_payload("orchestration.subscribeThread", &call.payload)?;
+                thread::opening(&store, &call.payload)
+            }))
+        })
+        .read(
+            "orchestration.getThreadProjection",
+            &for_threads,
+            thread::projection,
+        )
+        .read("orchestration.getTurnItem", &for_threads, thread::turn_item)
+        .read(
+            "orchestration.getThreadTitles",
+            &for_threads,
+            thread::titles,
+        )
+        .read(
+            "orchestration.getThreadLinkMetadata",
+            &for_threads,
+            thread::link_metadata,
+        )
+        .read("orchestration.getThreadFamily", &for_threads, shell::family)
+        .read(
+            "orchestration.getArchivedShellSnapshot",
+            &for_threads,
+            shell::archive,
+        )
+        .read(
+            "orchestration.getOlderSettledThreads",
+            &for_threads,
+            shell::older_settled,
+        )
+        .unary("orchestration.dispatchCommand", move |_caller, call| {
+            let commands = commands.clone();
+            blocking(move || commands.dispatch(&call.payload))
+        })
+        // A suggestion follows a finished turn, and no turn runs here. The
+        // original keeps none between runs of the server either.
+        .stream(
+            "orchestration.subscribePromptSuggestion",
+            |_caller, call| {
+                opening(std::future::ready(
+                    check_payload("orchestration.subscribePromptSuggestion", &call.payload)
+                        .map(|()| vec![Value::Null]),
+                ))
+            },
+        )
         // Tells the original which clients to hold provider work for. There is
         // no provider here to hold.
         .unary("server.reportClientActivity", |_caller, call| async move {
@@ -391,6 +463,7 @@ mod tests {
             environment: Arc::new(environment),
             shell: Arc::new(ShellStore::new(nowhere)),
             assets: Arc::new(Assets::new(nowhere, vec![0; 32])),
+            commands: Arc::new(Commands::new(nowhere)),
         };
         assert_eq!(
             ported(services).registered,
@@ -400,6 +473,16 @@ mod tests {
                 "server.getSettings",
                 "subscribeServerConfig",
                 "orchestration.subscribeShell",
+                "orchestration.subscribeThread",
+                "orchestration.getThreadProjection",
+                "orchestration.getTurnItem",
+                "orchestration.getThreadTitles",
+                "orchestration.getThreadLinkMetadata",
+                "orchestration.getThreadFamily",
+                "orchestration.getArchivedShellSnapshot",
+                "orchestration.getOlderSettledThreads",
+                "orchestration.dispatchCommand",
+                "orchestration.subscribePromptSuggestion",
                 "server.reportClientActivity",
                 "server.getProviderRuntimeModeLimits",
                 "server.getTraceDiagnostics",
