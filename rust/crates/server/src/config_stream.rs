@@ -1,19 +1,21 @@
 //! `subscribeServerConfig`: the configuration a client loads on startup, sent
 //! as the short form the client says it can expand.
 //!
-//! No file is watched yet, so nothing follows the opening items; a client
-//! sees an edited settings or keybindings file when it next subscribes.
+//! Each later change to the settings or keybindings follows, whether a client
+//! or an editor made it.
 
+use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
-use futures::stream::{self, Stream, StreamExt};
+use futures::stream::{self, Stream};
 use serde_json::{Map, Value, json};
+use tokio::sync::broadcast::{Receiver, error::RecvError};
 use wire_rpc::StreamItem;
 
 use crate::environment::Environment;
-use crate::keybindings::overrides_only;
-use crate::settings::{SettingsClient, sparse};
+use crate::keybindings::{Keybindings, overrides_only};
+use crate::settings::{Settings, SettingsClient, difference, sparse};
 
 struct Digests {
     keybindings: String,
@@ -31,14 +33,142 @@ static DIGESTS: LazyLock<Digests> = LazyLock::new(|| {
     }
 });
 
+/// Whether a call says it has the default shortcuts, and wants only the others.
+fn wants_overrides(payload: &Value, asked: &str) -> bool {
+    payload[asked] == true && payload["keybindingsDefaultsDigest"] == DIGESTS.keybindings
+}
+
+fn wants_sparse(payload: &Value, asked: &str) -> bool {
+    payload[asked] == true && payload["settingsDefaultsDigest"] == DIGESTS.settings
+}
+
+/// The answer to a change of keybindings.
+pub fn keybindings_answer(keybindings: &Keybindings, payload: &Value) -> Value {
+    keybindings_payload(keybindings, wants_overrides(payload, "overridesOnly"))
+}
+
+/// The answer to a change of settings.
+pub fn settings_answer(settings: &Settings, client: SettingsClient, payload: &Value) -> Value {
+    let settings = settings.for_client(client);
+    match wants_sparse(payload, "sparseResult") {
+        true => json!({ "_tag": "SparseServerSettings", "settings": sparse(&settings) }),
+        false => settings,
+    }
+}
+
+fn keybindings_payload(keybindings: &Keybindings, compact: bool) -> Value {
+    let Keybindings { rules, issues } = keybindings;
+    match compact.then(|| overrides_only(rules)).flatten() {
+        Some(overrides) => {
+            json!({ "keybindings": overrides, "issues": issues, "overridesOnly": true })
+        }
+        None => json!({ "keybindings": rules, "issues": issues }),
+    }
+}
+
+struct Subscription {
+    environment: Arc<Environment>,
+    client: SettingsClient,
+    payload: Value,
+    settings: Receiver<Settings>,
+    keybindings: Receiver<Arc<Keybindings>>,
+    /// The whole configuration as this client has it by now.
+    config: Value,
+    owed: VecDeque<Value>,
+}
+
 pub fn subscribe(
     environment: Arc<Environment>,
     client: SettingsClient,
     payload: Value,
 ) -> impl Stream<Item = StreamItem> + Send + 'static {
+    // Listening starts first, so that no change falls between it and the snapshot.
+    let settings = environment.settings.subscribe();
+    let keybindings = environment.keybindings.subscribe();
     let config = environment.config(client);
-    let items = opening_items(config, &payload, environment.state_dir());
-    stream::iter(items.into_iter().map(Ok)).chain(stream::pending())
+    let owed = opening_items(config.clone(), &payload, environment.state_dir()).into();
+    let subscription = Subscription {
+        environment,
+        client,
+        payload,
+        settings,
+        keybindings,
+        config,
+        owed,
+    };
+    stream::unfold(subscription, |mut subscription| async move {
+        let item = subscription.next().await?;
+        Some((Ok(item), subscription))
+    })
+}
+
+impl Subscription {
+    async fn next(&mut self) -> Option<Value> {
+        if let Some(item) = self.owed.pop_front() {
+            return Some(item);
+        }
+        let omits_keybindings = self.payload["omitKeybindings"] == true;
+        tokio::select! {
+            changed = self.keybindings.recv(), if !omits_keybindings => {
+                let keybindings = match changed {
+                    Ok(keybindings) => keybindings,
+                    // Too far behind to be told of each, so only of the last.
+                    Err(RecvError::Lagged(_)) => {
+                        self.keybindings = self.keybindings.resubscribe();
+                        self.environment.keybindings.get()
+                    }
+                    Err(RecvError::Closed) => return None,
+                };
+                Some(self.keybindings_changed(&keybindings))
+            }
+            changed = self.settings.recv() => {
+                let settings = match changed {
+                    Ok(settings) => settings,
+                    Err(RecvError::Lagged(_)) => {
+                        self.settings = self.settings.resubscribe();
+                        self.environment.settings.get_or_careful()
+                    }
+                    Err(RecvError::Closed) => return None,
+                };
+                Some(self.settings_changed(&settings))
+            }
+        }
+    }
+
+    fn keybindings_changed(&mut self, keybindings: &Keybindings) -> Value {
+        self.config["keybindings"] = keybindings.rules.clone().into();
+        self.config["issues"] = keybindings.issues.clone().into();
+        let compact = wants_overrides(&self.payload, "keybindingsOverridesOnly");
+        json!({
+            "version": 1,
+            "type": "keybindingsUpdated",
+            "payload": keybindings_payload(keybindings, compact),
+        })
+    }
+
+    fn settings_changed(&mut self, settings: &Settings) -> Value {
+        let next = settings.for_client(self.client);
+        let previous = self.config["settings"].take();
+        self.config["settings"] = next.clone();
+        // Clients read the environment's name from snapshots only.
+        let label = Value::from(self.environment.label(settings));
+        if self.config["environment"]["label"] != label {
+            self.config["environment"]["label"] = label;
+            return snapshot(self.config.clone(), &self.payload);
+        }
+        match wants_sparse(&self.payload, "sparseSettings") {
+            true => json!({
+                "version": 1,
+                "type": "settingsPatched",
+                "payload": difference(&previous, &next),
+            }),
+            false => json!({
+                "version": 1,
+                "type": "settingsUpdated",
+                "payload": { "settings": next },
+            }),
+        }
+    }
 }
 
 fn opening_items(config: Value, payload: &Value, state_dir: &Path) -> Vec<Value> {
@@ -76,26 +206,15 @@ fn has_themes(state_dir: &Path) -> bool {
 }
 
 fn snapshot(mut config: Value, payload: &Value) -> Value {
-    let asked = |key: &str, digest_key: &str, digest: &str| {
-        payload[key] == true && payload[digest_key] == digest
-    };
     let fields: &mut Map<String, Value> = config.as_object_mut().expect("a config object");
     if payload["omitKeybindings"] == true {
         fields.insert("keybindings".into(), json!([]));
     }
     let overrides = (payload["omitKeybindings"] != true
-        && asked(
-            "keybindingsOverridesOnly",
-            "keybindingsDefaultsDigest",
-            &DIGESTS.keybindings,
-        ))
+        && wants_overrides(payload, "keybindingsOverridesOnly"))
     .then(|| overrides_only(fields["keybindings"].as_array().expect("a list of rules")))
     .flatten();
-    let sparse_settings = asked(
-        "sparseSettings",
-        "settingsDefaultsDigest",
-        &DIGESTS.settings,
-    );
+    let sparse_settings = wants_sparse(payload, "sparseSettings");
     if overrides.is_none() && !sparse_settings {
         return json!({ "version": 1, "type": "snapshot", "config": config });
     }
@@ -113,14 +232,13 @@ fn snapshot(mut config: Value, payload: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{keybindings, settings::Settings};
 
     fn config(settings: &str, bindings: &str) -> Value {
         json!({
             "cwd": "/w",
-            "keybindings": keybindings::from_file_text(bindings).rules,
+            "keybindings": Keybindings::of_text(bindings).rules,
             "providers": [],
-            "settings": Settings::from_file_text(settings).unwrap().for_client(SettingsClient::default()),
+            "settings": Settings::of_file(settings).for_client(SettingsClient::default()),
             "serverTime": "now",
         })
     }

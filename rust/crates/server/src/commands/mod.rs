@@ -25,7 +25,8 @@ use crate::auth::{EpochMillis, now_millis, to_iso};
 use crate::contract_data::{check_payload, js_trim};
 use crate::events::Events;
 use crate::live::Hub;
-use crate::settings::Settings;
+use crate::ownership::{NotOwned, Ownership};
+use crate::settings::{Settings, SettingsStore};
 use crate::shell::{Object, Query, ReadError, run};
 use crate::thread::{self, ThreadError};
 
@@ -184,11 +185,12 @@ impl Refusal {
 /// directory may, which it shows by the lock it holds.
 struct Writer {
     database: Connection,
-    _owned: Connection,
 }
 
 pub struct Commands {
     state_dir: PathBuf,
+    owner: Arc<Ownership>,
+    settings: Arc<SettingsStore>,
     hub: Arc<Hub>,
     writer: Mutex<Option<Writer>>,
     /// Woken after a command, which may have left work to carry out.
@@ -241,9 +243,16 @@ pub fn signs_out(payload: &Value) -> bool {
 }
 
 impl Commands {
-    pub fn new(state_dir: &Path, hub: Arc<Hub>) -> Self {
+    pub fn new(
+        state_dir: &Path,
+        owner: Arc<Ownership>,
+        settings: Arc<SettingsStore>,
+        hub: Arc<Hub>,
+    ) -> Self {
         Self {
             state_dir: state_dir.to_owned(),
+            owner,
+            settings,
             hub,
             writer: Mutex::new(None),
             work: tokio::sync::Notify::new(),
@@ -272,7 +281,7 @@ impl Commands {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let writer = match &mut *slot {
             Some(writer) => writer,
-            slot => slot.insert(Writer::open(&self.state_dir)?),
+            slot => slot.insert(Writer::open(&self.state_dir, &self.owner)?),
         };
         let (events, answer) = write(&mut writer.database)?;
         // Still holding the writer, so that commits are told in order.
@@ -284,7 +293,7 @@ impl Commands {
     }
 
     fn settings(&self) -> Settings {
-        Settings::load(&self.state_dir).0
+        self.settings.get_or_careful()
     }
 
     /// `orchestration.dispatchCommand`.
@@ -318,25 +327,19 @@ impl Commands {
     }
 }
 
-fn is_busy(error: &rusqlite::Error) -> bool {
-    error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
+impl From<NotOwned> for Refusal {
+    fn from(error: NotOwned) -> Self {
+        let message = error.to_string();
+        match error {
+            NotOwned::AnotherServer => Self::told("ServerAlreadyRunningError", message),
+            NotOwned::Database(error) => error.into(),
+        }
+    }
 }
 
 impl Writer {
-    fn open(state_dir: &Path) -> Result<Self, Refusal> {
-        let owned = Connection::open(state_dir.join("server-owner.sqlite"))?;
-        // The original's own wait, for a launcher that looks at the lock.
-        owned.busy_timeout(Duration::from_millis(250))?;
-        owned
-            .execute_batch("BEGIN EXCLUSIVE")
-            .map_err(|error| match is_busy(&error) {
-                true => Refusal::told(
-                    "ServerAlreadyRunningError",
-                    "Another T3 Code server is using this data directory, so this one cannot save changes."
-                        .into(),
-                ),
-                false => error.into(),
-            })?;
+    fn open(state_dir: &Path, owner: &Ownership) -> Result<Self, Refusal> {
+        owner.take()?;
         let path = state_dir.join("statev2.sqlite");
         let mut database = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         database.busy_timeout(Duration::from_secs(5))?;
@@ -344,10 +347,7 @@ impl Writer {
         database.pragma_update(None, "synchronous", "NORMAL")?;
         start_log(&mut database, now_millis())?;
         cleanup::requeue(&database, now_millis())?;
-        Ok(Self {
-            database,
-            _owned: owned,
-        })
+        Ok(Self { database })
     }
 }
 

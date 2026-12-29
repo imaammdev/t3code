@@ -18,7 +18,7 @@ impl SecretStore {
     }
 
     fn path(&self, name: &str) -> io::Result<PathBuf> {
-        if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." {
+        if name.is_empty() || name.contains(['/', '\\', '\0']) || name == "." || name == ".." {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "a secret name cannot contain a path separator",
@@ -42,6 +42,34 @@ impl SecretStore {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => read_if_present(&path)?
                 .ok_or_else(|| io::Error::other("secret vanished while it was being created")),
             Err(error) => Err(error),
+        }
+    }
+
+    pub fn get(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
+        read_if_present(&self.path(name)?)
+    }
+
+    /// Writes a secret, replacing the one of that name.
+    pub fn set(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        let path = self.path(name)?;
+        let temporary = self
+            .directory
+            .join(format!("{name}.bin.{}.tmp", uuid::Uuid::new_v4()));
+        let written = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)
+            .and_then(|mut file| file.write_all(bytes))
+            .and_then(|()| fs::rename(&temporary, &path));
+        let _ = fs::remove_file(&temporary);
+        written
+    }
+
+    pub fn remove(&self, name: &str) -> io::Result<()> {
+        match fs::remove_file(self.path(name)?) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
         }
     }
 

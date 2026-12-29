@@ -12,6 +12,7 @@ import { exportAuth } from "./export-auth.mjs";
 import { exportCleanup } from "./export-cleanup.mjs";
 import { exportCommands, PORTED_COMMANDS } from "./export-commands.mjs";
 import { exportLive } from "./export-live.mjs";
+import { exportSettings } from "./export-settings.mjs";
 import { exportThread } from "./export-thread.mjs";
 
 const [repoRoot, outFile, rustFile] = process.argv.slice(2);
@@ -734,6 +735,7 @@ if (rustFile) {
   const authStatements = await exportAuth({ effect, load, sourceOf, sqlLayerOver, write });
   const threadStatements = await exportThread({ effect, load, sourceOf, sqlLayerOver, write });
   exportLive({ sourceOf, write });
+  await exportSettings({ effect, load, sourceOf, write });
   NodeFS.writeFileSync(
     NodePath.join(directory, "state-tables.sql"),
     [

@@ -7,14 +7,14 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use serde_json::{Map, Value, json};
 
 use crate::auth::http::AuthDescriptor;
 use crate::auth::{now_millis, to_iso};
-use crate::keybindings;
-use crate::settings::{Settings, SettingsClient};
+use crate::keybindings::KeybindingsStore;
+use crate::settings::{Settings, SettingsClient, SettingsStore};
 use crate::ws::{MAX_ACK_WINDOW, ORCHESTRATION_PROTOCOL_VERSION};
 
 /// The upstream release whose wire contract this server speaks. Clients read
@@ -35,10 +35,18 @@ pub struct Environment {
     /// The machine's name, asked of the OS once at startup.
     machine_label: String,
     auth: AuthDescriptor,
+    pub settings: Arc<SettingsStore>,
+    pub keybindings: Arc<KeybindingsStore>,
 }
 
 impl Environment {
-    pub fn new(state_dir: PathBuf, environment_id: String, auth: AuthDescriptor) -> Self {
+    pub fn new(
+        state_dir: PathBuf,
+        environment_id: String,
+        auth: AuthDescriptor,
+        settings: Arc<SettingsStore>,
+        keybindings: Arc<KeybindingsStore>,
+    ) -> Self {
         let cwd = std::env::current_dir().unwrap_or_default();
         let machine_label = machine_label(&cwd);
         Self {
@@ -47,6 +55,8 @@ impl Environment {
             environment_id,
             machine_label,
             auth,
+            settings,
+            keybindings,
         }
     }
 
@@ -62,30 +72,24 @@ impl Environment {
     /// The public descriptor, also served without sign-in so a client can
     /// tell which environment it reached.
     pub fn descriptor(&self) -> Value {
-        self.descriptor_with(&self.settings())
+        self.descriptor_with(&self.settings.get_or_careful())
     }
 
-    fn settings(&self) -> Settings {
-        let (settings, unreadable) = Settings::load(&self.state_dir);
-        if let Some(reason) = unreadable {
-            eprintln!("settings.json {reason}; using the defaults");
+    /// The environment's name: the one set in settings, or else the machine's.
+    pub fn label(&self, settings: &Settings) -> String {
+        match settings.get("environmentName").as_str().map(str::trim) {
+            None | Some("") => self.machine_label.clone(),
+            Some(name) => name.to_owned(),
         }
-        settings
     }
 
     fn descriptor_with(&self, settings: &Settings) -> Value {
-        // The name set in settings renames the environment; empty means the machine's.
-        let name = settings.typed().environment_name.unwrap_or_default();
-        let label = match name.trim() {
-            "" => self.machine_label.as_str(),
-            name => name,
-        };
         let mut descriptor = Map::new();
         descriptor.insert(
             "environmentId".into(),
             Value::from(self.environment_id.as_str()),
         );
-        descriptor.insert("label".into(), Value::from(label));
+        descriptor.insert("label".into(), self.label(settings).into());
         descriptor.insert(
             "platform".into(),
             json!({ "os": platform_os(), "arch": platform_arch() }),
@@ -117,8 +121,8 @@ impl Environment {
     /// `server.getConfig`. Fields for parts of the server not ported yet are
     /// empty where the contract requires them and absent where it does not.
     pub fn config(&self, client: SettingsClient) -> Value {
-        let settings = self.settings();
-        let keybindings = keybindings::load(&self.state_dir);
+        let settings = self.settings.get_or_careful();
+        let keybindings = self.keybindings.get();
         let mut config = Map::new();
         config.insert("environment".into(), self.descriptor_with(&settings));
         config.insert(
@@ -134,10 +138,10 @@ impl Environment {
         }
         config.insert(
             "keybindingsConfigPath".into(),
-            path_value(&keybindings::config_path(&self.state_dir)),
+            path_value(self.keybindings.path()),
         );
-        config.insert("keybindings".into(), Value::Array(keybindings.rules));
-        config.insert("issues".into(), Value::Array(keybindings.issues));
+        config.insert("keybindings".into(), keybindings.rules.clone().into());
+        config.insert("issues".into(), keybindings.issues.clone().into());
         // No provider adapter is ported, and nothing can open an editor yet.
         config.insert("providers".into(), json!([]));
         config.insert("availableEditors".into(), json!([]));
@@ -257,6 +261,7 @@ fn pretty_hostname(machine_info: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::auth::http::{AuthConfig, ServerMode};
+    use crate::ownership::Ownership;
 
     fn environment(state_dir: &Path) -> Environment {
         let config = AuthConfig {
@@ -269,7 +274,10 @@ mod tests {
             extra_allowed_origins: vec![],
             dev_token: None,
         };
+        let owner = Arc::new(Ownership::of(state_dir));
         Environment {
+            settings: Arc::new(SettingsStore::open(state_dir, owner.clone()).unwrap()),
+            keybindings: Arc::new(KeybindingsStore::new(state_dir, owner)),
             state_dir: state_dir.to_owned(),
             cwd: "/work/project".into(),
             environment_id: "env-1".into(),

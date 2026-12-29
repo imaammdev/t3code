@@ -15,6 +15,15 @@ pub const SETTINGS_SECRETS_JSON: &str = include_str!("../schema/settings.secrets
 /// The JSON Schema the settings types were generated from.
 pub const SETTINGS_SCHEMA_JSON: &str = include_str!("../schema/settings.schema.json");
 
+/// How settings and keybindings decode and encode, as numbered nodes.
+pub const SETTINGS_CODECS_JSON: &str = include_str!("../schema/settings-codecs.json");
+/// The fallbacks, presets and key lists that saving settings follows.
+pub const SETTINGS_RULES_JSON: &str = include_str!("../schema/settings-rules.json");
+/// Patches, files and payloads with the original's own answers, for tests.
+pub const SETTINGS_CASES_JSON: &str = include_str!("../schema/settings-cases.json");
+/// The rules a new `keybindings.json` holds, and the ones added to older files.
+pub const KEYBINDING_RULES_JSON: &str = include_str!("../schema/keybinding-rules.json");
+
 /// The commands a keybinding may name, and the rules a server starts with.
 pub const KEYBINDINGS_JSON: &str = include_str!("../schema/keybindings.json");
 /// Digests, shell field order and shortening rules, and T3 tool names, for the

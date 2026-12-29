@@ -236,8 +236,8 @@ export function save(indent = 2) {
 }
 
 /** A connection that stays open: calls and streams share it, as in a client. */
-export async function connect(bearer = token) {
-  const url = `${baseUrl.replace(/^http/, "ws")}/ws?${PROTOCOL}&wsTicket=${encodeURIComponent(await ticket("", bearer))}`;
+export async function connect(bearer = token, capabilities = "") {
+  const url = `${baseUrl.replace(/^http/, "ws")}/ws?${PROTOCOL}&clientCapabilities=${capabilities}&wsTicket=${encodeURIComponent(await ticket("", bearer))}`;
   const ws = new WebSocket(url);
   const waiting = new Map();
   const streams = new Map();

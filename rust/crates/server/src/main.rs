@@ -22,9 +22,12 @@ use server::auth::{now_millis, to_iso};
 use server::commands::Commands;
 use server::cors::Cors;
 use server::environment::Environment;
+use server::keybindings::KeybindingsStore;
 use server::lifecycle::Lifecycle;
 use server::live::Hub;
+use server::ownership::Ownership;
 use server::rpc::Services;
+use server::settings::SettingsStore;
 use server::shell::ShellStore;
 
 fn flag(name: &str) -> Option<String> {
@@ -133,19 +136,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => {}
     }
     let auth = Arc::new(Auth::open(&config)?);
+    let owner = Arc::new(Ownership::of(&config.state_dir));
+    let settings = Arc::new(SettingsStore::open(&config.state_dir, owner.clone())?);
+    let keybindings = Arc::new(KeybindingsStore::new(&config.state_dir, owner.clone()));
     let environment = Arc::new(Environment::new(
         config.state_dir.clone(),
         config.environment_id.clone(),
         auth.descriptor.clone(),
+        settings.clone(),
+        keybindings.clone(),
     ));
     let shell = Arc::new(ShellStore::new(&config.state_dir));
     let hub = Arc::new(Hub::default());
-    let commands = Arc::new(Commands::new(&config.state_dir, hub.clone()));
+    let commands = Arc::new(Commands::new(
+        &config.state_dir,
+        owner,
+        settings.clone(),
+        hub.clone(),
+    ));
     let assets = Arc::new(Assets::open(&config.state_dir)?);
 
     let cors = Cors::new(config.dev_origin.as_deref(), &config.extra_allowed_origins);
     let bind = host.unwrap_or_else(|| "127.0.0.1".into());
     let listener = tokio::net::TcpListener::bind((bind.as_str(), port)).await?;
+    let follow_settings = settings.start();
+    let follow_keybindings = keybindings.start();
     let lifecycle = Lifecycle::starting(&environment, &to_iso(now_millis()));
     let services = Services {
         auth: auth.clone(),
@@ -160,6 +175,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Err(reason) = commands.open() {
         eprintln!("serving without saving changes: {reason}");
     }
+    tokio::spawn(follow_settings);
+    tokio::spawn(follow_keybindings);
     tokio::spawn(commands.clone().clean_up_forever());
     tokio::spawn(auth.clone().prune_forever());
     match auth.startup_credential() {

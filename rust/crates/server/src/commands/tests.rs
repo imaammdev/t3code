@@ -28,8 +28,15 @@ fn defect(outcome: Result<Value, Failure>) -> String {
 }
 
 impl State {
-    fn commands(&self) -> Commands {
-        Commands::new(self.directory.path(), Arc::default())
+    pub(crate) fn commands(&self) -> Commands {
+        self.commands_with(Arc::default())
+    }
+
+    pub(crate) fn commands_with(&self, hub: Arc<Hub>) -> Commands {
+        let path = self.directory.path();
+        let owner = Arc::new(Ownership::of(path));
+        let settings = Arc::new(SettingsStore::open(path, owner.clone()).unwrap());
+        Commands::new(path, owner, settings, hub)
     }
 
     fn all(&self, sql: &str) -> Vec<Object> {
@@ -238,4 +245,46 @@ fn only_a_bare_logout_signs_out() {
     assert!(!signs_out(&send("/logout", json!([{}]))));
     let task = json!({ "type": "delegated_task.request", "task": "/logout" });
     assert!(signs_out(&task));
+}
+
+#[test]
+fn what_the_settings_keep_of_a_project_is_saved_with_it() {
+    let state = State::new();
+    let commands = state.commands();
+    let workspace = tempfile::tempdir().unwrap();
+    let ask = |id: &str, kind: &str, more: Value| {
+        let mut command = json!({ "type": kind, "commandId": id, "projectId": "new" });
+        let more = more.as_object().unwrap().clone();
+        command.as_object_mut().unwrap().extend(more);
+        commands.mutate_project(&command)
+    };
+    let saved = || {
+        commands
+            .settings
+            .get()
+            .unwrap()
+            .get("projectSettingsOverrides")["new"]
+            .clone()
+    };
+    let script = |id: &str| {
+        let words = json!({ "name": "B", "command": "true", "icon": "build" });
+        json!([{ "id": id, "name": words["name"], "command": words["command"], "icon": words["icon"], "runOnWorktreeCreate": false }])
+    };
+    let place =
+        json!({ "title": "New", "workspaceRoot": workspace.path(), "scripts": script("build") });
+    ask("c1", "project.create", place).unwrap();
+    assert_eq!(saved()["defaultProjectScripts"], script("build"));
+
+    let bad = told(ask(
+        "c2",
+        "project.update",
+        json!({ "scripts": script("Not one"), "autoPull": true }),
+    ));
+    assert!(bad["message"].as_str().is_some());
+    assert_eq!(saved().get("defaultAutoPull"), None);
+    ask("c3", "project.update", json!({ "autoPull": true })).unwrap();
+    assert_eq!(saved()["defaultAutoPull"], true);
+
+    ask("c4", "project.delete", json!({})).unwrap();
+    assert_eq!(saved(), Value::Null);
 }

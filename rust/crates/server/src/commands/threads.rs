@@ -143,7 +143,7 @@ pub(super) fn stored(connection: &Connection, thread: &str) -> Result<Value, Ref
 }
 
 fn groups_are_on(settings: impl Fn() -> Settings) -> bool {
-    settings().get("threadGroupsEnabled") == Some(&Value::Bool(true))
+    settings().get("threadGroupsEnabled") == true
 }
 
 fn create(

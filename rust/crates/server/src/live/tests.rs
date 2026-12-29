@@ -3,7 +3,6 @@ use serde_json::{Value, json};
 use wire_rpc::StreamItem;
 
 use super::*;
-use crate::commands::Commands;
 use crate::shell::tests::{AT, State};
 
 /// The next item, or a failed test when none comes soon.
@@ -23,7 +22,7 @@ async fn a_commit_reaches_the_streams_that_were_open() {
     let state = State::new();
     let hub = Arc::new(Hub::default());
     let store = Arc::new(state.store());
-    let commands = Commands::new(state.directory.path(), hub.clone());
+    let commands = state.commands_with(hub.clone());
     let mut shell = Box::pin(crate::shell::subscribe(
         store.clone(),
         hub.clone(),

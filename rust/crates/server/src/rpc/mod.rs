@@ -24,11 +24,12 @@ use crate::auth::{access, now_millis, to_iso};
 use crate::commands::{self, Commands};
 use crate::config_stream;
 use crate::contract_data::check_payload;
+use crate::device_hosts;
 use crate::environment::Environment;
 use crate::lifecycle::Lifecycle;
 use crate::live::Hub;
 use crate::project_file;
-use crate::settings::{Settings, SettingsClient};
+use crate::settings::{self, SettingsClient, scopes};
 use crate::shell::{self, ShellStore};
 use crate::thread;
 use crate::trace_diagnostics;
@@ -87,6 +88,16 @@ fn require(session: &Session, permission: &str) -> Result<(), Failure> {
     }
 }
 
+fn require_all(session: &Session, permissions: &[&str]) -> Result<(), Failure> {
+    let mut permissions = permissions.iter();
+    permissions.try_for_each(|permission| require(session, permission))
+}
+
+/// A payload as its contract reads it, or why it cannot be read.
+fn decoded(tag: &str, payload: &Value) -> Result<Value, Failure> {
+    settings::payload(tag, payload).map_err(|reason| Failure::Die(reason.into()))
+}
+
 /// With `T3CODE_TRACE_RPC=1`, prints each call a client makes: the quickest
 /// way to see what a client needs that is not ported yet. Only the names of
 /// what it carries, as the values can hold keys and tokens.
@@ -115,7 +126,30 @@ impl Methods {
         }
     }
 
-    pub fn unary<F, Fut>(mut self, tag: &'static str, handler: F) -> Self
+    pub fn unary<F, Fut>(self, tag: &'static str, handler: F) -> Self
+    where
+        F: Fn(Caller, Call) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = UnaryResult> + Send + 'static,
+    {
+        self.unary_after(authorize, tag, handler)
+    }
+
+    /// Registers a method that checks the permission itself, because which one
+    /// it takes depends on what is sent.
+    fn unary_by_payload<F, Fut>(self, tag: &'static str, handler: F) -> Self
+    where
+        F: Fn(Caller, Call) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = UnaryResult> + Send + 'static,
+    {
+        self.unary_after(|_, _| Ok(()), tag, handler)
+    }
+
+    fn unary_after<F, Fut>(
+        mut self,
+        authorize: fn(&Session, &Method) -> Result<(), Failure>,
+        tag: &'static str,
+        handler: F,
+    ) -> Self
     where
         F: Fn(Caller, Call) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = UnaryResult> + Send + 'static,
@@ -310,6 +344,9 @@ fn ported(services: Services) -> Methods {
         commands,
     } = services;
     let for_settings = environment.clone();
+    let for_updates = environment.clone();
+    let for_upserts = environment.clone();
+    let for_removals = environment.clone();
     let for_stream = environment.clone();
     let for_files = environment.clone();
     let for_traces = environment.clone();
@@ -323,21 +360,52 @@ fn ported(services: Services) -> Methods {
         .unary("server.probe", |_caller, _call| async {
             Ok(json!({ "serverTime": to_iso(now_millis()) }))
         })
-        // Both read their files on every call: there is no file watcher yet,
-        // so this is how a hand edit is picked up.
         .unary("server.getConfig", move |caller, _call| {
             let environment = environment.clone();
             async move { Ok(environment.config(caller.settings_client)) }
         })
         .unary("server.getSettings", move |caller, _call| {
-            let environment = for_settings.clone();
+            let settings = for_settings.settings.clone();
+            blocking(move || match settings.get() {
+                Ok(settings) => Ok(settings.for_client(caller.settings_client)),
+                Err(error) => Err(Failure::Fail(error.to_wire())),
+            })
+        })
+        .unary_by_payload("server.updateSettings", move |caller, call| {
+            let settings = for_updates.settings.clone();
             async move {
-                let (settings, unreadable) = Settings::load(environment.state_dir());
-                if let Some(reason) = unreadable {
-                    eprintln!("settings.json {reason}; answering with the defaults");
+                let mut sent = decoded("server.updateSettings", &call.payload)?;
+                require_all(&caller.session, &scopes::for_update(&sent))?;
+                if let Some(Value::Array(hosts)) = sent["patch"].get_mut("deviceHosts") {
+                    *hosts = device_hosts::remote(std::mem::take(hosts)).await;
                 }
-                Ok(settings.for_client(caller.settings_client))
+                blocking(move || {
+                    let patch = sent["patch"].as_object().cloned().unwrap_or_default();
+                    let updated = settings.update(patch, sent.get("providerInstanceMutation"));
+                    let updated = updated.map_err(|error| Failure::Fail(error.to_wire()))?;
+                    let client = caller.settings_client;
+                    Ok(config_stream::settings_answer(&updated, client, &sent))
+                })
+                .await
             }
+        })
+        .unary("server.upsertKeybinding", move |_caller, call| {
+            let keybindings = for_upserts.keybindings.clone();
+            blocking(move || {
+                let sent = decoded("server.upsertKeybinding", &call.payload)?;
+                let changed = keybindings.upsert(&sent);
+                let changed = changed.map_err(|error| Failure::Fail(error.to_wire()))?;
+                Ok(config_stream::keybindings_answer(&changed, &sent))
+            })
+        })
+        .unary("server.removeKeybinding", move |_caller, call| {
+            let keybindings = for_removals.keybindings.clone();
+            blocking(move || {
+                let sent = decoded("server.removeKeybinding", &call.payload)?;
+                let changed = keybindings.remove(&sent);
+                let changed = changed.map_err(|error| Failure::Fail(error.to_wire()))?;
+                Ok(config_stream::keybindings_answer(&changed, &sent))
+            })
         })
         .stream("subscribeServerConfig", move |caller, call| {
             config_stream::subscribe(for_stream.clone(), caller.settings_client, call.payload)
@@ -394,11 +462,9 @@ fn ported(services: Services) -> Methods {
         .unary("projects.mutate", move |caller, call| {
             let commands = for_projects.clone();
             blocking(move || {
-                // A script is a command this host runs, wherever it is saved.
-                if call.payload["type"] != "project.delete" && !call.payload["scripts"].is_null() {
-                    require(&caller.session, "settings:write")?;
-                }
-                commands.mutate_project(&call.payload)
+                let sent = decoded("projects.mutate", &call.payload)?;
+                require_all(&caller.session, &scopes::for_project(&sent))?;
+                commands.mutate_project(&sent)
             })
         })
         // A suggestion follows a finished turn, and no turn runs here. The
@@ -470,6 +536,9 @@ mod tests {
     use super::*;
     use crate::auth::secrets::SecretStore;
     use crate::auth::sessions::SessionMethod;
+    use crate::keybindings::KeybindingsStore;
+    use crate::ownership::Ownership;
+    use crate::settings::SettingsStore;
 
     fn session(scopes: &[&str]) -> Session {
         Session {
@@ -529,10 +598,15 @@ mod tests {
         };
         let nowhere = std::path::Path::new("/nowhere");
         let secrets = tempfile::tempdir().unwrap();
+        let owner = Arc::new(Ownership::of(secrets.path()));
+        let settings = SettingsStore::open(secrets.path(), owner.clone()).unwrap();
+        let settings = Arc::new(settings);
         let environment = Environment::new(
             nowhere.into(),
             String::new(),
             crate::auth::http::descriptor(&config),
+            settings.clone(),
+            Arc::new(KeybindingsStore::new(secrets.path(), owner.clone())),
         );
         let hub = Arc::new(Hub::default());
         let services = Services {
@@ -545,7 +619,7 @@ mod tests {
             environment: Arc::new(environment),
             shell: Arc::new(ShellStore::new(nowhere)),
             assets: Arc::new(Assets::new(nowhere, vec![0; 32])),
-            commands: Arc::new(Commands::new(nowhere, hub.clone())),
+            commands: Arc::new(Commands::new(nowhere, owner, settings, hub.clone())),
             hub,
         };
         assert_eq!(
@@ -554,6 +628,9 @@ mod tests {
                 "server.probe",
                 "server.getConfig",
                 "server.getSettings",
+                "server.updateSettings",
+                "server.upsertKeybinding",
+                "server.removeKeybinding",
                 "subscribeServerConfig",
                 "orchestration.subscribeShell",
                 "orchestration.subscribeThread",

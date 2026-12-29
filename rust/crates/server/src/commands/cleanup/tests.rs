@@ -5,7 +5,7 @@ const FILE: &str = "secret-00000000-0000-4000-8000-000000000000-docx";
 const OTHER_FILE: &str = "secret-00000000-0000-4000-8000-000000000001-docx";
 
 fn commands(state: &State) -> Commands {
-    Commands::new(state.directory.path(), Arc::default())
+    state.commands()
 }
 
 fn delete(commands: &Commands, thread: &str) {

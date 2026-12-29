@@ -9,13 +9,12 @@ use crate::auth::from_iso;
 use crate::events::Event;
 use crate::shell::{document, project_shell};
 
-/// Fields of an update that are kept in the settings file, which this server
-/// does not write.
-const IN_SETTINGS: [&str; 4] = [
-    "scripts",
-    "defaultModelSelection",
-    "defaultThreadEnvMode",
-    "autoPull",
+/// What of a project is kept in the settings, and under which name there.
+const IN_SETTINGS: [(&str, &str); 4] = [
+    ("scripts", "defaultProjectScripts"),
+    ("defaultModelSelection", "defaultModelSelection"),
+    ("defaultThreadEnvMode", "defaultThreadEnvMode"),
+    ("autoPull", "defaultAutoPull"),
 ];
 
 struct Mutation<'a> {
@@ -99,12 +98,16 @@ pub(super) fn mutate(commands: &Commands, payload: &Value) -> Result<Value, Fail
         },
         false => None,
     };
+    let mut deleted = false;
     let done = commands.write(|database| {
         commit::whole(database, |connection| {
+            let settings = &commands.settings;
             let events = match (payload["type"].as_str(), &root) {
-                (Some("project.create"), Some(root)) => create(connection, &mutation, root)?,
-                (Some("project.update"), _) => update(connection, &mutation)?,
-                _ => delete(connection, &mutation, || commands.settings())?,
+                (Some("project.create"), Some(root)) => {
+                    create(connection, &mutation, settings, root)?
+                }
+                (Some("project.update"), _) => update(connection, &mutation, settings)?,
+                _ => delete(connection, &mutation, &mut deleted)?,
             };
             let row = mutation
                 .row(connection)?
@@ -112,7 +115,59 @@ pub(super) fn mutate(commands: &Commands, payload: &Value) -> Result<Value, Fail
             Ok((events, answer(&row)?))
         })
     });
+    // Tidying up after the project, so its failure does not undo that.
+    if done.is_ok()
+        && deleted
+        && let Err(error) = commands.settings.forget_project(mutation.project)
+    {
+        eprintln!("{} {:?}", error.message(), error);
+    }
     done.map_err(|refusal| mutation.into_failure(refusal))
+}
+
+/// Saves what the settings keep of a project. Just before the command commits,
+/// so that a failure commits nothing and sending it again saves it again.
+fn save_settings(mutation: &Mutation, settings: &SettingsStore) -> Result<(), Refusal> {
+    let sent = IN_SETTINGS.iter().filter_map(|(field, key)| {
+        Some(((*key).to_owned(), mutation.payload.get(*field)?.clone()))
+    });
+    let changes: Object = sent.collect();
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let saved = settings.update_project(mutation.project, changes);
+    saved.map(|_| ()).map_err(|error| {
+        let why = error.to_cause();
+        mutation.failed("dispatch-project-command", why)
+    })
+}
+
+/// Why scripts cannot be saved: one that is new has an ID no shortcut can name.
+fn unusable_script(sent: &Value, saved: &Value) -> Option<String> {
+    let ids = |scripts: &Value| -> Vec<String> {
+        let scripts = scripts.as_array().into_iter().flatten();
+        scripts
+            .map(|script| thread::text(&script["id"]).to_owned())
+            .collect()
+    };
+    let saved = ids(saved);
+    let sent = ids(sent);
+    let new = sent
+        .iter()
+        .find(|id| !saved.contains(id) && !is_script_id(id))?;
+    Some(format!(
+        "Script IDs must be 1-{MAX_SCRIPT_ID_LENGTH} lowercase letters, digits or hyphens, starting with a letter or digit (got {} characters).",
+        new.encode_utf16().count()
+    ))
+}
+
+const MAX_SCRIPT_ID_LENGTH: usize = 24;
+
+fn is_script_id(id: &str) -> bool {
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    (1..=MAX_SCRIPT_ID_LENGTH).contains(&id.len())
+        && id.starts_with(plain)
+        && id.chars().all(|c| plain(c) || c == '-')
 }
 
 /// The project as this method answers it, in the field order of its contract.
@@ -165,9 +220,6 @@ fn resolved(path: &str) -> Option<PathBuf> {
 /// The folder a new project stands for, made if asked.
 fn new_root(mutation: &Mutation) -> Result<String, Refusal> {
     let payload = mutation.payload;
-    if payload.get("defaultModelSelection").is_some() || !payload["scripts"].is_null() {
-        return Err(Refusal::unported("saving a project's settings"));
-    }
     let tracks = payload["trackedFolders"].as_array();
     if tracks.is_some_and(|folders| !folders.is_empty()) {
         return Err(Refusal::unported("tracking folders outside a project"));
@@ -246,12 +298,21 @@ fn invariant(kind: &str, detail: String) -> Decided {
     }))
 }
 
-fn create(connection: &Connection, mutation: &Mutation, root: &str) -> Result<Events, Refusal> {
+fn create(
+    connection: &Connection,
+    mutation: &Mutation,
+    settings: &SettingsStore,
+    root: &str,
+) -> Result<Events, Refusal> {
     let kind = "project.create";
     commit(connection, mutation, kind, || {
         let project = mutation.project;
         if mutation.row(connection)?.is_some() {
             let detail = format!("Project '{project}' already exists and cannot be created twice.");
+            return Ok(invariant(kind, detail));
+        }
+        let sent = mutation.payload;
+        if let Some(detail) = unusable_script(&sent["scripts"], &Value::Null) {
             return Ok(invariant(kind, detail));
         }
         let owner: Option<String> = connection
@@ -268,15 +329,16 @@ fn create(connection: &Connection, mutation: &Mutation, root: &str) -> Result<Ev
                 "conflictingProjectId": owner,
             })));
         }
+        save_settings(mutation, settings)?;
         let at = to_iso(mutation.now);
         let payload = json!({
             "projectId": project,
             "title": mutation.payload["title"],
             "workspaceRoot": root,
-            "defaultModelSelection": null,
+            "defaultModelSelection": sent["defaultModelSelection"],
             "faviconPath": null,
             "projectIcon": null,
-            "scripts": [],
+            "scripts": sent.get("scripts").unwrap_or(&json!([])),
             "createdAt": at,
             "updatedAt": at,
         });
@@ -284,16 +346,17 @@ fn create(connection: &Connection, mutation: &Mutation, root: &str) -> Result<Ev
     })
 }
 
-fn update(connection: &Connection, mutation: &Mutation) -> Result<Events, Refusal> {
+fn update(
+    connection: &Connection,
+    mutation: &Mutation,
+    settings: &SettingsStore,
+) -> Result<Events, Refusal> {
     let kind = "project.meta.update";
     let sent = mutation.payload;
     let current = mutation
         .row(connection)?
         .filter(|row| row["deletedAt"].is_null())
         .ok_or_else(|| mutation.missing())?;
-    if IN_SETTINGS.iter().any(|field| sent.get(*field).is_some()) {
-        return Err(Refusal::unported("saving a project's settings"));
-    }
     let folders = ["trackedFolders", "trackFolders", "untrackFolders"];
     if folders.iter().any(|field| !sent[*field].is_null()) {
         return Err(Refusal::unported("tracking folders outside a project"));
@@ -311,12 +374,24 @@ fn update(connection: &Connection, mutation: &Mutation) -> Result<Events, Refusa
                 checked => checked?,
             }
         }
+        let saved = document(&current["scripts"], "a project's scripts")?;
+        if let Some(detail) = unusable_script(&sent["scripts"], &saved) {
+            return Ok(invariant(kind, detail));
+        }
+        save_settings(mutation, settings)?;
         let at = Value::from(to_iso(mutation.now));
         let mut payload = json!({ "projectId": mutation.project });
         if !sent["title"].is_null() {
             payload["title"] = sent["title"].clone();
         }
-        for field in ["faviconPath", "projectIcon"] {
+        for field in [
+            "defaultModelSelection",
+            "defaultThreadEnvMode",
+            "autoPull",
+            "faviconPath",
+            "projectIcon",
+            "scripts",
+        ] {
             if let Some(value) = sent.get(field) {
                 payload[field] = value.clone();
             }
@@ -338,7 +413,7 @@ fn update(connection: &Connection, mutation: &Mutation) -> Result<Events, Refusa
 fn delete(
     connection: &Connection,
     mutation: &Mutation,
-    settings: impl Fn() -> Settings,
+    deleted: &mut bool,
 ) -> Result<Events, Refusal> {
     let kind = "project.delete";
     let current = mutation
@@ -347,11 +422,6 @@ fn delete(
     let mut events = Events::new();
     let is_first = current["deletedAt"].is_null();
     if is_first {
-        let settings = settings();
-        let overrides = settings.get("projectSettingsOverrides");
-        if overrides.is_some_and(|overrides| overrides.get(mutation.project).is_some()) {
-            return Err(Refusal::unported("clearing a deleted project's settings"));
-        }
         events = delete_threads(connection, mutation)?;
     }
     let done = commit(connection, mutation, kind, || {
@@ -369,6 +439,7 @@ fn delete(
         Ok(Decided::Event("project.deleted", payload))
     })?;
     events.extend(done);
+    *deleted = is_first;
     Ok(events)
 }
 
@@ -556,11 +627,14 @@ fn project(
         "project.created" => {
             for (column, value) in [
                 ("hasCustomTitle", 0.into()),
-                ("defaultModelSelection", Value::Null),
+                (
+                    "defaultModelSelection",
+                    as_text(&payload["defaultModelSelection"]),
+                ),
                 ("defaultThreadEnvMode", Value::Null),
                 ("autoPull", 0.into()),
                 ("projectIcon", Value::Null),
-                ("scripts", "[]".into()),
+                ("scripts", payload["scripts"].to_string().into()),
                 ("trackedFolders", "[]".into()),
                 ("pinnedAt", Value::Null),
                 ("archivedAt", Value::Null),
@@ -599,8 +673,16 @@ fn project(
                     set(column, value.clone());
                 }
             }
-            if let Some(icon) = payload.get("projectIcon") {
-                set("projectIcon", as_text(icon));
+            for column in ["defaultModelSelection", "projectIcon", "scripts"] {
+                if let Some(value) = payload.get(column) {
+                    set(column, as_text(value));
+                }
+            }
+            if let Some(value) = payload.get("defaultThreadEnvMode") {
+                set("defaultThreadEnvMode", value.clone());
+            }
+            if let Some(value) = payload.get("autoPull") {
+                set("autoPull", i64::from(*value == true).into());
             }
         }
     }

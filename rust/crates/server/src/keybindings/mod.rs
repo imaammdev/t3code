@@ -1,37 +1,27 @@
-//! Keybindings, read side: the rules in `keybindings.json` compiled to the
-//! shape clients use, merged with the defaults from the contract.
+//! Keybindings: the rules in `keybindings.json` compiled to the shape clients
+//! use, merged with the defaults from the contract.
+
+mod store;
 
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
-const MAX_KEY_LENGTH: usize = 64;
-const MAX_WHEN_LENGTH: usize = 256;
+pub use store::{KeybindingsError, KeybindingsStore};
+
+use crate::js_value::parse_lenient;
+use crate::settings::{keybinding_entries, keybinding_rule};
+
 const MAX_WHEN_DEPTH: usize = 64;
-const MAX_SCRIPT_ID_LENGTH: usize = 24;
 const MAX_KEYBINDINGS: usize = 256;
 
-struct Contract {
-    commands: Vec<String>,
-    defaults: Vec<Value>,
-}
-
-static CONTRACT: LazyLock<Contract> = LazyLock::new(|| {
+/// The default rules, compiled.
+static DEFAULTS: LazyLock<Vec<Value>> = LazyLock::new(|| {
     let data: Value = serde_json::from_str(contract::KEYBINDINGS_JSON).expect("contract data");
-    let strings = |value: &Value| -> Vec<String> {
-        let items = value.as_array().expect("an array");
-        items
-            .iter()
-            .map(|item| item.as_str().expect("a string").to_owned())
-            .collect()
-    };
-    Contract {
-        commands: strings(&data["commands"]),
-        defaults: data["defaults"].as_array().expect("an array").clone(),
-    }
+    data["defaults"].as_array().expect("an array").clone()
 });
 
 /// What a client is told about the keybindings in force.
@@ -42,50 +32,71 @@ pub struct Keybindings {
     pub issues: Vec<Value>,
 }
 
-pub fn config_path(state_dir: &Path) -> std::path::PathBuf {
-    state_dir.join("keybindings.json")
-}
+impl Keybindings {
+    /// What a file's text gives.
+    pub fn of_text(text: &str) -> Self {
+        Self::of(read_entries(text))
+    }
 
-/// Reads `keybindings.json`. A missing file means the defaults.
-pub fn load(state_dir: &Path) -> Keybindings {
-    match std::fs::read_to_string(config_path(state_dir)) {
-        Ok(text) => from_file_text(&text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => from_rules(vec![], vec![]),
-        Err(error) => from_rules(
-            vec![],
-            vec![malformed(&format!("could not be read ({error})"))],
-        ),
+    fn of((rules, issues): (Vec<Value>, Vec<Value>)) -> Self {
+        from_rules(rules, issues)
     }
 }
 
-pub fn from_file_text(text: &str) -> Keybindings {
-    let entries = match serde_json::from_str::<Value>(text) {
-        Ok(Value::Array(entries)) => entries,
-        Ok(_) => return from_rules(vec![], vec![malformed("expected JSON array")]),
-        Err(error) => {
-            return from_rules(
-                vec![],
-                vec![malformed(&format!("expected JSON array ({error})"))],
-            );
+/// The text of the file, or `None` when there is none.
+fn read_text(path: &Path) -> std::io::Result<Option<String>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// The entries of the file, whatever each of them is.
+fn parse_entries(text: &str) -> Result<Vec<Value>, String> {
+    let parsed = parse_lenient(text).ok_or("Expected a valid JSON string")?;
+    match keybinding_entries(parsed)? {
+        Value::Array(entries) => Ok(entries),
+        _ => Err("Expected array".into()),
+    }
+}
+
+/// An entry as a rule, and that rule compiled.
+fn rule(entry: &Value) -> Result<(Value, Value), String> {
+    let rule = keybinding_rule(entry)?;
+    let compiled = compile(&rule).ok_or("Invalid keybinding rule")?;
+    Ok((rule, compiled))
+}
+
+/// The compiled rules of a file's text, and what is wrong with the others.
+fn read_entries(text: &str) -> (Vec<Value>, Vec<Value>) {
+    let entries = match parse_entries(text) {
+        Ok(entries) => entries,
+        Err(reason) => {
+            let detail = format!("expected JSON array (SchemaError: {reason})");
+            return (vec![], vec![malformed(&detail)]);
         }
     };
-    let mut rules = Vec::new();
-    let mut issues = Vec::new();
+    let (mut rules, mut issues) = (Vec::new(), Vec::new());
     for (index, entry) in entries.iter().enumerate() {
-        match compile_entry(entry) {
-            Ok(rule) => rules.push(rule),
-            Err(detail) => issues.push(json!({
+        match rule(entry) {
+            Ok((_, compiled)) => rules.push(compiled),
+            Err(reason) => issues.push(json!({
                 "kind": "keybindings.invalid-entry",
+                "message": trim(&format!("SchemaError: {reason}")),
                 "index": index,
-                "message": detail,
             })),
         }
     }
-    from_rules(rules, issues)
+    (rules, issues)
 }
 
 fn malformed(detail: &str) -> Value {
-    json!({ "kind": "keybindings.malformed-config", "message": detail })
+    json!({ "kind": "keybindings.malformed-config", "message": trim(detail) })
+}
+
+fn unreadable(error: &std::io::Error) -> Value {
+    malformed(&format!("could not be read ({error})"))
 }
 
 /// A command the user bound replaces every default rule for that command.
@@ -93,7 +104,7 @@ fn from_rules(custom: Vec<Value>, issues: Vec<Value>) -> Keybindings {
     let custom = last(custom, MAX_KEYBINDINGS);
     if custom.is_empty() {
         return Keybindings {
-            rules: CONTRACT.defaults.clone(),
+            rules: DEFAULTS.clone(),
             issues,
         };
     }
@@ -102,8 +113,7 @@ fn from_rules(custom: Vec<Value>, issues: Vec<Value>) -> Keybindings {
             .iter()
             .any(|bound| bound["command"] == rule["command"])
     };
-    let mut rules: Vec<Value> = CONTRACT
-        .defaults
+    let mut rules: Vec<Value> = DEFAULTS
         .iter()
         .filter(|rule| !overridden(rule))
         .cloned()
@@ -164,12 +174,12 @@ pub fn overrides_only(rules: &[Value]) -> Option<Vec<Value>> {
         let same = rules.iter().filter(|rule| rule["command"] == *command);
         same.cloned().collect()
     };
-    if rules == CONTRACT.defaults {
+    if rules == DEFAULTS.as_slice() {
         return Some(Vec::new());
     }
     let overrides: Vec<Value> = rules
         .iter()
-        .filter(|rule| of(rules, &rule["command"]) != of(&CONTRACT.defaults, &rule["command"]))
+        .filter(|rule| of(rules, &rule["command"]) != of(&DEFAULTS, &rule["command"]))
         .cloned()
         .collect();
     if overrides.len() >= rules.len() {
@@ -186,62 +196,52 @@ pub fn overrides_only(rules: &[Value]) -> Option<Vec<Value>> {
     same.then_some(overrides)
 }
 
-fn compile_entry(entry: &Value) -> Result<Value, String> {
-    let Value::Object(entry) = entry else {
-        return Err("Expected an object with a key and a command.".into());
-    };
-    let text = |name: &str, max: usize| -> Result<Option<String>, String> {
-        match entry.get(name) {
-            None => Ok(None),
-            Some(Value::String(text)) => {
-                let text = trim(text);
-                let length = text.encode_utf16().count();
-                if (1..=max).contains(&length) {
-                    Ok(Some(text.to_owned()))
-                } else {
-                    Err(format!("\"{name}\" must be 1 to {max} characters long."))
-                }
-            }
-            Some(_) => Err(format!("\"{name}\" must be a string.")),
-        }
-    };
-    let key = text("key", MAX_KEY_LENGTH)?.ok_or("\"key\" is missing.")?;
-    let when = text("when", MAX_WHEN_LENGTH)?;
-    let command = match entry.get("command") {
-        Some(Value::String(command)) if is_command(command) => command,
-        Some(Value::String(command)) => return Err(format!("Unknown command \"{command}\".")),
-        _ => return Err("\"command\" is missing.".into()),
-    };
-    let invalid = || "Invalid keybinding rule".to_owned();
-    let mut rule = Map::new();
-    rule.insert("command".into(), Value::from(command.as_str()));
-    rule.insert("shortcut".into(), parse_shortcut(&key).ok_or_else(invalid)?);
-    if let Some(when) = when {
-        rule.insert("whenAst".into(), parse_when(&when).ok_or_else(invalid)?);
+/// A rule in the shape clients match key presses with.
+fn compile(rule: &Value) -> Option<Value> {
+    let mut compiled = json!({
+        "command": rule["command"],
+        "shortcut": parse_shortcut(rule["key"].as_str()?)?,
+    });
+    if let Some(when) = rule.get("when") {
+        compiled["whenAst"] = parse_when(when.as_str()?)?;
     }
-    Ok(Value::Object(rule))
+    Some(compiled)
+}
+
+/// A shortcut in the one spelling that stands for all of its others.
+fn encode_shortcut(shortcut: &Value) -> Option<String> {
+    let mut parts: Vec<&str> = [
+        ("modKey", "mod"),
+        ("metaKey", "meta"),
+        ("ctrlKey", "ctrl"),
+        ("altKey", "alt"),
+        ("shiftKey", "shift"),
+    ]
+    .into_iter()
+    .filter(|(held, _)| shortcut[*held] == true)
+    .map(|(_, name)| name)
+    .collect();
+    let key = shortcut["key"].as_str().filter(|key| !key.is_empty())?;
+    if key != "+" && key.contains('+') {
+        return None;
+    }
+    parts.push(if key == " " { "space" } else { key });
+    Some(parts.join("+"))
+}
+
+fn encode_when(node: &Value) -> String {
+    let of = |side: &str| encode_when(&node[side]);
+    match node["type"].as_str() {
+        Some("not") => format!("!({})", of("node")),
+        Some("and") => format!("({} && {})", of("left"), of("right")),
+        Some("or") => format!("({} || {})", of("left"), of("right")),
+        _ => node["name"].as_str().unwrap_or_default().to_owned(),
+    }
 }
 
 /// What JavaScript's `trim` removes.
 pub(crate) fn trim(text: &str) -> &str {
     text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
-}
-
-fn is_command(command: &str) -> bool {
-    if CONTRACT.commands.iter().any(|known| known == command) {
-        return true;
-    }
-    // `script.<id>.run`, for a project's own scripts.
-    let Some(id) = command
-        .strip_prefix("script.")
-        .and_then(|rest| rest.strip_suffix(".run"))
-    else {
-        return false;
-    };
-    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
-    (1..=MAX_SCRIPT_ID_LENGTH).contains(&id.len())
-        && id.starts_with(plain)
-        && id.chars().all(|c| plain(c) || c == '-')
 }
 
 /// `mod+shift+k` as the modifiers and key it names. `++` at the end binds the
@@ -414,8 +414,8 @@ mod tests {
 
     #[test]
     fn no_file_or_an_empty_one_gives_the_defaults() {
-        let defaults = from_file_text("[]");
-        assert_eq!(defaults.rules, CONTRACT.defaults);
+        let defaults = Keybindings::of_text("[]");
+        assert_eq!(defaults.rules, *DEFAULTS);
         assert!(defaults.issues.is_empty());
         assert!(defaults.rules.len() > 50);
     }
@@ -460,7 +460,7 @@ mod tests {
 
     #[test]
     fn a_bound_command_replaces_its_defaults_and_bad_entries_are_reported() {
-        let loaded = from_file_text(
+        let loaded = Keybindings::of_text(
             r#"[
                 { "key": "mod+9", "command": "sidebar.toggle" },
                 { "key": "mod+r", "command": "script.build-all.run", "when": "!terminalFocus" },
@@ -487,21 +487,22 @@ mod tests {
 
     #[test]
     fn a_file_that_is_not_a_list_is_reported_and_the_defaults_stay() {
-        let loaded = from_file_text("{}");
-        assert_eq!(loaded.rules, CONTRACT.defaults);
+        let loaded = Keybindings::of_text("{}");
+        assert_eq!(loaded.rules, *DEFAULTS);
         assert_eq!(loaded.issues[0]["kind"], "keybindings.malformed-config");
     }
 
     #[test]
     fn only_overrides_are_sent_when_the_rest_can_be_worked_out() {
-        assert_eq!(overrides_only(&CONTRACT.defaults), Some(vec![]));
-        let bound = from_file_text(r#"[{ "key": "mod+9", "command": "sidebar.toggle" }]"#).rules;
+        assert_eq!(overrides_only(&DEFAULTS), Some(vec![]));
+        let bound =
+            Keybindings::of_text(r#"[{ "key": "mod+9", "command": "sidebar.toggle" }]"#).rules;
         let overrides = overrides_only(&bound).unwrap();
         assert_eq!(overrides.len(), 1);
         assert_eq!(overrides[0]["command"], "sidebar.toggle");
 
         // A list the defaults do not lead to again is sent whole.
-        let mut missing = CONTRACT.defaults.clone();
+        let mut missing = DEFAULTS.clone();
         missing.remove(0);
         assert_eq!(overrides_only(&missing), None);
         let mut reordered = bound;
