@@ -62,8 +62,9 @@ impl State {
                 "INSERT INTO orchestration_events
                    (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
                     actor_kind, payload_json, metadata_json, application_event_version)
-                 VALUES (hex(randomblob(8)), 'thread', 'parent', 1, 'thread.created', ?1,
-                    'server', '{}', '{}', 2)",
+                 SELECT hex(randomblob(8)), 'thread', thread_id, 1, 'thread.created', ?1,
+                    'server', payload_json, '{}', 2
+                 FROM orchestration_v2_projection_threads WHERE thread_id = 'parent'",
                 [AT],
             )
             .unwrap();
@@ -112,12 +113,14 @@ impl State {
         ShellStore::new(self.directory.path())
     }
 
-    fn open(&self, payload: Value) -> Initial {
-        initial_items(&self.store(), &Subscription::parse(&payload)).unwrap()
+    fn open(&self, payload: Value) -> Opening {
+        let store = Arc::new(self.store());
+        let mut follower = Follower::new(store.clone(), Subscription::parse(&payload));
+        open(&store, &Hub::default(), &mut follower).unwrap()
     }
 }
 
-fn kinds(initial: &Initial) -> Vec<&str> {
+fn kinds(initial: &Opening) -> Vec<&str> {
     initial
         .items
         .iter()
@@ -161,9 +164,21 @@ fn a_client_at_the_head_gets_only_the_marker() {
 }
 
 #[test]
-fn a_client_behind_or_from_another_log_starts_afresh() {
+fn a_client_that_missed_events_gets_the_rows_they_changed() {
     let state = State::new();
-    for (sequence, log) in [(2, LOG), (4, LOG), (3, "0000"), (3, "unknown")] {
+    let opened = state.open(json!({
+        "afterSequence": 1, "eventLogId": LOG, "requestCompletionMarker": true,
+    }));
+    // Two events of one thread are one row.
+    assert_eq!(kinds(&opened), ["thread.updated", "synchronized"]);
+    assert_eq!(opened.items[0]["sequence"], 3);
+    assert_eq!(opened.items[1]["throughSequence"], 3);
+}
+
+#[test]
+fn a_client_ahead_or_from_another_log_starts_afresh() {
+    let state = State::new();
+    for (sequence, log) in [(4, LOG), (3, "0000"), (3, "unknown")] {
         let cursor = json!({ "afterSequence": sequence, "eventLogId": log });
         assert_eq!(kinds(&state.open(cursor.clone())), ["snapshot"], "{cursor}");
 
@@ -185,21 +200,22 @@ fn an_idle_subagent_is_left_out_on_request() {
 #[test]
 fn the_http_answer_says_when_the_stream_alone_will_do() {
     let state = State::new();
-    let ask = |sequence| {
+    let ask = |sequence, log: &str| {
         let cursor = Cursor {
             sequence,
-            event_log_id: Some(LOG.into()),
+            event_log_id: Some(log.into()),
         };
         http_snapshot(
             &state.store(),
+            &Hub::default(),
             Some(&cursor),
             Trims::default(),
             WireOptions::default(),
         )
         .unwrap()
     };
-    assert_eq!(ask(3), json!({ "resumable": true }));
-    let snapshot = ask(2);
+    assert_eq!(ask(2, LOG), json!({ "resumable": true }));
+    let snapshot = ask(2, "unknown");
     assert_eq!(thread_ids(&snapshot), ["child", "parent"]);
     assert!(snapshot["projectIdentities"].is_string());
 }

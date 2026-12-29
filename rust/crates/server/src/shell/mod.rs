@@ -6,6 +6,9 @@
 //! What the original does to those rows in code is ported here.
 
 mod background;
+pub(crate) mod changes;
+mod follow;
+mod resume;
 mod store;
 mod thread;
 mod tools;
@@ -19,13 +22,18 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use wire_rpc::{Failure, StreamItem};
 
+use follow::Follower;
+use resume::Plan;
 pub use store::ShellStore;
 pub(crate) use store::{
-    Param, Query, ReadError, holds_cursor, newest_log, open_to_read, rows, run, with_placeholders,
+    Param, Query, ReadError, holds_cursor, latest_sequence, newest_log, open_to_read,
+    project_shell, rows, run, thread_shell, with_placeholders,
 };
 pub(crate) use thread::{document, model_selection};
 pub(crate) use tools::{MAX_PARSED_BYTES, t3_tool, unwrap_result};
 pub use wire::WireOptions;
+
+use crate::live::{Hub, ShellInbox};
 
 pub(crate) type Object = Map<String, Value>;
 
@@ -68,12 +76,13 @@ pub struct Cursor {
 /// The body of `GET /api/orchestration/shell`.
 pub fn http_snapshot(
     store: &ShellStore,
+    hub: &Hub,
     cursor: Option<&Cursor>,
     trims: Trims,
     options: WireOptions,
 ) -> Result<Value, ReadError> {
     if let Some(cursor) = cursor
-        && store.is_current(cursor)?
+        && !resume::plan(store, hub, cursor)?.is_snapshot()
     {
         return Ok(json!({ "resumable": true }));
     }
@@ -161,6 +170,8 @@ struct Subscription {
     completion_marker: bool,
     trims: Trims,
     options: WireOptions,
+    /// Send only the fields that changed.
+    deltas: bool,
 }
 
 impl Subscription {
@@ -180,78 +191,132 @@ impl Subscription {
                 older_settled: flag("omitOlderSettled"),
             },
             options: WireOptions::parse(payload),
+            deltas: flag("acceptShellDeltas"),
         }
     }
 }
 
-/// `orchestration.subscribeShell`: the shell as it is now, then a marker that
-/// the client is up to date. Nothing in this server writes threads or projects
-/// yet, so no change can follow and the stream stays open in silence.
+/// `orchestration.subscribeShell`: the shell, or what a client that returns
+/// missed of it, then every row again as it changes.
 pub fn subscribe(
     store: Arc<ShellStore>,
+    hub: Arc<Hub>,
     payload: Value,
 ) -> impl Stream<Item = StreamItem> + Send + 'static {
     let opening = async move {
-        let read = tokio::task::spawn_blocking(move || {
-            initial_items(&store, &Subscription::parse(&payload))
-        });
-        match read.await {
-            Ok(Ok(initial)) => {
-                let items = stream::iter(initial.items.into_iter().map(Ok));
-                if initial.stays_open {
-                    items.chain(stream::pending()).boxed()
-                } else {
-                    items.boxed()
+        // Before the rows are read, so that no change made meanwhile is missed.
+        let inbox = hub.follow_shell();
+        let mut follower = Follower::new(store.clone(), Subscription::parse(&payload));
+        let open = move || {
+            let opened = open(&store, &hub, &mut follower);
+            opened.map(|opening| (opening, follower))
+        };
+        let message = "Failed to prepare the application shell stream";
+        match blocking(open, message).await {
+            Ok((opening, follower)) => {
+                let items = stream::iter(opening.items.into_iter().map(Ok));
+                match opening.stays_open {
+                    true => items.chain(follow_live(inbox, follower)).boxed(),
+                    false => items.boxed(),
                 }
             }
-            Ok(Err(error)) => {
-                let message = "Failed to prepare the application shell stream";
-                stream::iter([Err(failed(message, &error))]).boxed()
-            }
-            Err(panicked) => stream::iter([Err(Failure::Die(panicked.to_string().into()))]).boxed(),
+            Err(failure) => stream::iter([Err(failure)]).boxed(),
         }
     };
     stream::once(opening).flatten()
 }
 
-struct Initial {
+async fn blocking<T: Send + 'static>(
+    read: impl FnOnce() -> Result<T, ReadError> + Send + 'static,
+    message: &str,
+) -> Result<T, Failure> {
+    match tokio::task::spawn_blocking(read).await {
+        Ok(read) => read.map_err(|error| failed(message, &error)),
+        Err(panicked) => Err(Failure::Die(panicked.to_string().into())),
+    }
+}
+
+fn follow_live(
+    inbox: Arc<ShellInbox>,
+    follower: Follower,
+) -> impl Stream<Item = StreamItem> + Send {
+    stream::unfold(Some((inbox, follower)), |state| async move {
+        let (inbox, mut follower) = state?;
+        let message = "Failed while streaming the application shell";
+        let read = match inbox.next().await {
+            Ok(changes) => {
+                let read = move || follower.items(&changes).map(|items| (items, follower));
+                blocking(read, message).await
+            }
+            Err(overflow) => Err(failed(message, &ReadError::Document(overflow.to_string()))),
+        };
+        let (items, state) = match read {
+            Ok((items, follower)) => (items.into_iter().map(Ok).collect(), Some((inbox, follower))),
+            Err(failure) => (vec![Err(failure)], None),
+        };
+        Some((stream::iter(items), state))
+    })
+    .flatten()
+}
+
+struct Opening {
     items: Vec<Value>,
     stays_open: bool,
 }
 
-fn initial_items(store: &ShellStore, subscription: &Subscription) -> Result<Initial, ReadError> {
-    let current_log = store.event_log_id()?;
-    let mut items = Vec::new();
-    let holds_everything = match &subscription.cursor {
-        Some(cursor) => store.is_current(cursor)?,
-        None => false,
+fn open(store: &ShellStore, hub: &Hub, follower: &mut Follower) -> Result<Opening, ReadError> {
+    let cursor = follower.subscription.cursor.clone();
+    let plan = match &cursor {
+        Some(cursor) => resume::plan(store, hub, cursor)?,
+        None => Plan::Snapshot,
     };
-    if !holds_everything {
-        // There is no log to replay a gap from yet, so any gap is a fresh start.
-        if subscription.cursor.is_some() && subscription.http_snapshot_fallback {
-            return Ok(Initial {
-                items: vec![json!({ "kind": "snapshot-required" })],
-                stays_open: false,
-            });
+    let after = cursor.as_ref().map_or(-1, |cursor| cursor.sequence);
+    let mut items = Vec::new();
+    // Set when the client's cursor moves without a snapshot.
+    let mut caught_up = None;
+    match plan {
+        Plan::Snapshot => {
+            if cursor.is_some() && follower.subscription.http_snapshot_fallback {
+                return Ok(Opening {
+                    items: vec![json!({ "kind": "snapshot-required" })],
+                    stays_open: false,
+                });
+            }
+            items.push(follower.snapshot()?);
+            follower.through = follower.covered();
         }
-        let snapshot = store.snapshot(subscription.trims)?;
-        let (snapshot, ids) = wire::shorten(snapshot, subscription.options);
-        let mut item = Object::new();
-        item.insert("kind".into(), "snapshot".into());
-        item.insert("snapshot".into(), snapshot.into());
-        wire::mark(&mut item, ids, subscription.options);
-        items.push(Value::Object(item));
+        Plan::Changes { through, changes } => {
+            follower.subagents = store.active_subagents()?;
+            follower.through = after;
+            items = follower.items(&changes)?;
+            follower.through = through;
+            caught_up = (after < through).then_some(through);
+        }
+        Plan::Events { through } => {
+            follower.subagents = store.active_subagents()?;
+            if after < through {
+                let rows = store.replay_rows(after, through)?;
+                for batch in resume::batches(&rows, after, &mut follower.subagents)? {
+                    items.extend(follower.rows(batch)?);
+                }
+                caught_up = Some(through);
+            }
+            follower.through = through;
+        }
     }
-    if subscription.completion_marker {
+    if follower.subscription.completion_marker {
         let mut marker = json!({ "kind": "synchronized" });
-        if let Some(id) = current_log
-            && subscription.event_log_id.as_ref() != Some(&id)
+        if let Some(through) = caught_up {
+            marker["throughSequence"] = through.into();
+        }
+        if let Some(id) = store.newest_log()?
+            && follower.subscription.event_log_id.as_ref() != Some(&id)
         {
             marker["eventLogId"] = id.into();
         }
         items.push(marker);
     }
-    Ok(Initial {
+    Ok(Opening {
         items,
         stays_open: true,
     })

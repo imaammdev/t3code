@@ -56,6 +56,24 @@ CREATE TABLE orchestration_events (
       payload_json TEXT NOT NULL,
       metadata_json TEXT NOT NULL
     , application_event_version INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE "orchestration_v2_effect_outbox" (
+      effect_id TEXT PRIMARY KEY,
+      command_id TEXT NOT NULL,
+      thread_id TEXT NOT NULL,
+      effect_type TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (
+        status IN ('pending', 'running', 'succeeded', 'failed', 'cancelled')
+      ),
+      attempt_count INTEGER NOT NULL DEFAULT 0,
+      available_at TEXT NOT NULL,
+      lease_owner TEXT,
+      lease_expires_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      completed_at TEXT,
+      last_error TEXT
+    , deleted_thread_cleanup INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE orchestration_v2_projection_checkpoint_scopes (
       scope_id TEXT PRIMARY KEY,
       thread_id TEXT NOT NULL,

@@ -1,5 +1,203 @@
 {
   "statements": {
+    "findProject": {
+      "sql": "\n      SELECT\n        project_id AS \"projectId\",\n        title,\n        has_custom_title AS \"hasCustomTitle\",\n        workspace_root AS \"workspaceRoot\",\n        default_model_selection_json AS \"defaultModelSelection\",\n        default_thread_env_mode AS \"defaultThreadEnvMode\",\n        auto_pull AS \"autoPull\",\n        favicon_path AS \"faviconPath\",\n        project_icon_json AS \"projectIcon\",\n        scripts_json AS \"scripts\",\n        tracked_folders_json AS \"trackedFolders\",\n        pinned_at AS \"pinnedAt\",\n        archived_at AS \"archivedAt\",\n        created_at AS \"createdAt\",\n        updated_at AS \"updatedAt\",\n        deleted_at AS \"deletedAt\"\n      FROM projection_projects\n      WHERE project_id = ?\n      ORDER BY created_at ASC, project_id ASC\n      \n    ",
+      "params": [
+        {
+          "bind": "projectId"
+        }
+      ]
+    },
+    "upsertProject": {
+      "sql": "\n          INSERT INTO projection_projects (\n            project_id,\n            title,\n            has_custom_title,\n            workspace_root,\n            default_model_selection_json,\n            default_thread_env_mode,\n            auto_pull,\n            favicon_path,\n            project_icon_json,\n            scripts_json,\n            tracked_folders_json,\n            pinned_at,\n            archived_at,\n            created_at,\n            updated_at,\n            deleted_at\n          )\n          VALUES (\n            ?,\n            ?,\n            ?,\n            ?,\n            ?,\n            ?,\n            ?,\n            ?,\n            ?,\n            ?,\n            ?,\n            ?,\n            ?,\n            ?,\n            ?,\n            ?\n          )\n          ON CONFLICT (project_id)\n          DO UPDATE SET\n            title = CASE\n              WHEN projection_projects.has_custom_title = 1 AND excluded.has_custom_title = 0\n                THEN projection_projects.title\n              ELSE excluded.title\n            END,\n            has_custom_title = MAX(projection_projects.has_custom_title, excluded.has_custom_title),\n            workspace_root = excluded.workspace_root,\n            default_model_selection_json = excluded.default_model_selection_json,\n            default_thread_env_mode = excluded.default_thread_env_mode,\n            auto_pull = excluded.auto_pull,\n            favicon_path = excluded.favicon_path,\n            project_icon_json = excluded.project_icon_json,\n            scripts_json = excluded.scripts_json,\n            tracked_folders_json = excluded.tracked_folders_json,\n            pinned_at = excluded.pinned_at,\n            archived_at = excluded.archived_at,\n            created_at = excluded.created_at,\n            updated_at = excluded.updated_at,\n            deleted_at = excluded.deleted_at\n        ",
+      "params": [
+        {
+          "bind": "project_id"
+        },
+        {
+          "bind": "title"
+        },
+        {
+          "bind": "has_custom_title"
+        },
+        {
+          "bind": "workspace_root"
+        },
+        {
+          "bind": "default_model_selection_json"
+        },
+        {
+          "bind": "default_thread_env_mode"
+        },
+        {
+          "bind": "auto_pull"
+        },
+        {
+          "bind": "favicon_path"
+        },
+        {
+          "bind": "project_icon_json"
+        },
+        {
+          "bind": "scripts_json"
+        },
+        {
+          "bind": "tracked_folders_json"
+        },
+        {
+          "bind": "pinned_at"
+        },
+        {
+          "bind": "archived_at"
+        },
+        {
+          "bind": "created_at"
+        },
+        {
+          "bind": "updated_at"
+        },
+        {
+          "bind": "deleted_at"
+        }
+      ]
+    },
+    "appendProject": {
+      "sql": "\n        INSERT INTO orchestration_events (\n          event_id,\n          aggregate_kind,\n          stream_id,\n          stream_version,\n          event_type,\n          occurred_at,\n          command_id,\n          causation_event_id,\n          correlation_id,\n          actor_kind,\n          payload_json,\n          metadata_json,\n          application_event_version\n        )\n        VALUES (\n          ?,\n          'project',\n          ?,\n          COALESCE(\n            (\n              SELECT stream_version + 1\n              FROM orchestration_events\n              WHERE aggregate_kind = 'project'\n                AND stream_id = ?\n              ORDER BY stream_version DESC\n              LIMIT 1\n            ),\n            0\n          ),\n          ?,\n          ?,\n          ?,\n          ?,\n          ?,\n          ?,\n          ?,\n          ?,\n          2\n        )\n        RETURNING\n          sequence,\n          event_id AS \"eventId\",\n          event_type AS \"type\",\n          aggregate_kind AS \"aggregateKind\",\n          stream_id AS \"aggregateId\",\n          occurred_at AS \"occurredAt\",\n          command_id AS \"commandId\",\n          causation_event_id AS \"causationEventId\",\n          correlation_id AS \"correlationId\",\n          payload_json AS \"payload\",\n          metadata_json AS \"metadata\"\n      ",
+      "params": [
+        {
+          "bind": "eventId"
+        },
+        {
+          "bind": "projectId"
+        },
+        {
+          "bind": "projectId"
+        },
+        {
+          "bind": "eventType"
+        },
+        {
+          "bind": "occurredAt"
+        },
+        {
+          "bind": "commandId"
+        },
+        {
+          "value": null
+        },
+        {
+          "bind": "commandId"
+        },
+        {
+          "bind": "actorKind"
+        },
+        {
+          "bind": "eventPayload"
+        },
+        {
+          "bind": "eventMetadata"
+        }
+      ]
+    },
+    "queueScript": {
+      "sql": "\n                  INSERT INTO pending_settle_scripts (thread_id, settled_at)\n                  SELECT ?, ?\n                  WHERE NOT EXISTS (\n                    SELECT 1 FROM orchestration_v2_projection_threads\n                    WHERE thread_id = ?\n                      AND json_extract(payload_json, '$.settledAt') = ?\n                  )\n                  ON CONFLICT (thread_id) DO UPDATE SET settled_at = excluded.settled_at\n                ",
+      "params": [
+        {
+          "bind": "threadId"
+        },
+        {
+          "bind": "settledAt"
+        },
+        {
+          "bind": "threadId"
+        },
+        {
+          "bind": "settledAt"
+        }
+      ]
+    },
+    "dropScript": {
+      "sql": "\n                  DELETE FROM pending_settle_scripts\n                  WHERE thread_id = ?\n                    AND EXISTS (\n                      SELECT 1 FROM orchestration_v2_projection_threads\n                      WHERE thread_id = ?\n                        AND json_extract(payload_json, '$.worktreePath') IS NOT ?\n                    )\n                ",
+      "params": [
+        {
+          "bind": "threadId"
+        },
+        {
+          "bind": "threadId"
+        },
+        {
+          "bind": "worktreePath"
+        }
+      ]
+    },
+    "detachSession": {
+      "sql": "\n              DELETE FROM orchestration_v2_projection_provider_session_bindings\n              WHERE provider_session_id = ?\n                AND thread_id = ?\n            ",
+      "params": [
+        {
+          "bind": "providerSessionId"
+        },
+        {
+          "bind": "threadId"
+        }
+      ]
+    },
+    "enqueue": {
+      "sql": "\n              INSERT INTO orchestration_v2_effect_outbox (\n                effect_id,\n                command_id,\n                thread_id,\n                effect_type,\n                payload_json,\n                status,\n                attempt_count,\n                available_at,\n                created_at,\n                updated_at\n              )\n              VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                'pending',\n                0,\n                ?,\n                ?,\n                ?\n              )\n              ON CONFLICT(effect_id) DO NOTHING\n            ",
+      "params": [
+        {
+          "bind": "effectId"
+        },
+        {
+          "bind": "commandId"
+        },
+        {
+          "bind": "threadId"
+        },
+        {
+          "bind": "effectType"
+        },
+        {
+          "bind": "effectPayload"
+        },
+        {
+          "bind": "occurredAt"
+        },
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "now"
+        }
+      ]
+    },
+    "markCleanup": {
+      "sql": "\n              UPDATE orchestration_v2_effect_outbox\n              SET deleted_thread_cleanup = 1\n              WHERE thread_id = ?\n                AND status IN ('pending', 'running')\n                AND effect_type IN (\n                  'scheduled-tasks.cleanup', 'terminal.cleanup', 'preview.cleanup',\n                  'attachment.cleanup', 'thread-content.purge'\n                )\n            ",
+      "params": [
+        {
+          "bind": "threadId"
+        }
+      ]
+    },
+    "cancelEffects": {
+      "sql": "\n            UPDATE orchestration_v2_effect_outbox\n            SET\n              status = 'cancelled',\n              lease_owner = NULL,\n              completed_at = ?,\n              updated_at = ?,\n              last_error = ?\n            WHERE thread_id IN (?)\n              AND status IN ('pending', 'running')\n              AND effect_type IN (?)\n            RETURNING effect_id\n          ",
+      "params": [
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "reason"
+        },
+        {
+          "bind": "threadId"
+        },
+        {
+          "bind": "effectType"
+        }
+      ]
+    },
     "startLog": {
       "sql": "\n      INSERT INTO orchestration_v2_projection_metadata (\n        projection_name, schema_version, last_sequence, updated_at\n      )\n      SELECT ? || lower(hex(randomblob(8))), 1,\n        COALESCE((SELECT MAX(sequence) FROM orchestration_events), 0),\n        ?\n    ",
       "params": [
@@ -45,13 +243,13 @@
           "bind": "commandId"
         },
         {
-          "value": "thread"
+          "bind": "aggregateKind"
         },
         {
           "bind": "threadId"
         },
         {
-          "value": "thread.visit"
+          "bind": "commandType"
         },
         {
           "bind": "acceptedAt"
@@ -74,13 +272,13 @@
           "bind": "commandId"
         },
         {
-          "value": "thread"
+          "bind": "aggregateKind"
         },
         {
           "bind": "threadId"
         },
         {
-          "value": "thread.visit"
+          "bind": "commandType"
         },
         {
           "bind": "acceptedAt"
@@ -109,7 +307,7 @@
           "bind": "threadId"
         },
         {
-          "value": "thread.visit-recorded"
+          "bind": "eventType"
         },
         {
           "bind": "occurredAt"

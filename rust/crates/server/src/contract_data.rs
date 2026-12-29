@@ -98,9 +98,12 @@ pub fn check(schema: &Value, value: &Value, at: &mut Vec<String>) -> Result<(), 
     if let Some(allowed) = schema["enum"].as_array()
         && !allowed.contains(value)
     {
-        let allowed: Vec<String> = allowed.iter().map(Value::to_string).collect();
-        let allowed = allowed.join(" | ");
-        return Err(describe(&format!("Expected {allowed}, got {value}"), at));
+        let names: Vec<String> = allowed.iter().map(Value::to_string).collect();
+        let expected = format!("Expected {}", names.join(" | "));
+        return Err(match names.len() {
+            1 => describe(&format!("{expected}, got {value}"), at),
+            _ => describe(&expected, at),
+        });
     }
     if let Some(text) = value.as_str() {
         let length = text.encode_utf16().count() as u64;

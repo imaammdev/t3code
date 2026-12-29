@@ -198,7 +198,7 @@ fn id_of(shell: &Object) -> &str {
 }
 
 /// Whether anything is going on in a thread.
-fn is_live(shell: &Object) -> bool {
+pub(super) fn is_live(shell: &Object) -> bool {
     !shell["activityRunStatus"].is_null()
         || matches!(
             shell["status"].as_str(),

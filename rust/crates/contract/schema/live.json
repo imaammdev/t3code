@@ -1,0 +1,35 @@
+{
+  "prunedThrough": "event-log-pruned-through",
+  "limits": {
+    "batch": 512,
+    "resumeGap": 1000,
+    "resumeBytes": 8388608,
+    "resumeRows": 50,
+    "resendMs": 5000,
+    "patchFields": 12,
+    "trackedThreads": 2048,
+    "retainedAggregates": 2048,
+    "replayEvents": 128,
+    "replayBytes": 1048576,
+    "replayStoredBytes": 1048576,
+    "deltaMemory": 32,
+    "pendingUpdates": 512,
+    "bufferedItems": 1000,
+    "bufferedBytes": 8388608,
+    "bodyMemory": 32,
+    "windowMs": 50
+  },
+  "acknowledged": [
+    "thread.settled",
+    "thread.unsettled",
+    "thread.snoozed",
+    "thread.unsnoozed",
+    "thread.auto-settle-set",
+    "thread.pinned",
+    "thread.unpinned",
+    "thread.pin-reordered",
+    "thread.active-reordered",
+    "thread.model-selection-updated",
+    "thread.provider-switched"
+  ]
+}

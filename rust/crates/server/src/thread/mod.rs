@@ -3,8 +3,12 @@
 //! read-only; what the original does to those rows in code is ported here.
 
 mod bounded;
+pub(crate) mod coalesce;
 mod codec;
+mod deltas;
+mod follow;
 mod history;
+mod memory;
 mod output;
 mod paging;
 mod reads;
@@ -17,15 +21,20 @@ mod visibility;
 mod wire;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
+use futures::{Stream, StreamExt};
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use wire_rpc::Failure;
+use wire_rpc::{Failure, StreamItem};
 
 use crate::contract_data::js_trim;
+use crate::live::{Hub, ThreadInbox};
 use crate::shell::{self, ShellStore};
-pub use codec::write;
+pub use codec::{is_record, read as read_record, write};
+use follow::Encoder;
 use paging::{Cursor, Mode};
+pub(crate) use store::query;
 pub use store::{ThreadError, latest_sequence, stored_thread, text};
 use stream::{Accepts, TaggedSnapshot};
 
@@ -84,11 +93,92 @@ fn read<T>(
         .unwrap_or_else(|error| Err(ThreadError::Read(error)))
 }
 
-/// `orchestration.subscribeThread`, as far as its first items. Changes that
-/// come after them are not sent yet.
-pub fn opening(store: &ShellStore, payload: &Value) -> Result<Vec<Value>, Failure> {
-    read(store, |connection| stream::opening(connection, payload))
-        .map_err(|error| not_loaded(payload, &error))
+/// What an event carries, as the original projects it before any client's
+/// stream shortens it further.
+pub fn event_payload(kind: &str, root: &str, mut payload: Value) -> Result<Value, String> {
+    match kind {
+        "turn-item.updated" => {
+            wire::project_item(&mut payload);
+            return wire::write_item(&payload);
+        }
+        "context-handoff.updated" => wire::project_handoff(&mut payload),
+        "checkpoint.captured" => wire::project_checkpoint(&mut payload),
+        _ => {}
+    }
+    codec::write(root, &payload)
+}
+
+/// `orchestration.subscribeThread`: the thread, or what a client that returns
+/// missed of it, then every event as it is committed.
+pub fn subscribe(
+    store: Arc<ShellStore>,
+    hub: Arc<Hub>,
+    mut payload: Value,
+) -> impl Stream<Item = StreamItem> + Send + 'static {
+    let opening = async move {
+        let thread = js_trim(text(&payload["threadId"])).to_owned();
+        payload["threadId"] = thread.as_str().into();
+        // Before the thread is read, so that nothing committed meanwhile is missed.
+        let inbox = hub.follow_thread(&thread);
+        let mut encoder = Encoder::new(&payload);
+        let open = move || {
+            let opened = read(&store, |connection| {
+                stream::opening(connection, &payload, &mut encoder)
+            });
+            opened
+                .map(|opening| (opening, encoder))
+                .map_err(|error| not_loaded(&payload, &error))
+        };
+        let opened = tokio::task::spawn_blocking(open)
+            .await
+            .unwrap_or_else(|panic| Err(Failure::Die(panic.to_string().into())));
+        let (opening, encoder) = match opened {
+            Ok(opened) => opened,
+            Err(failure) => return futures::stream::iter([Err(failure)]).left_stream(),
+        };
+        inbox.follow_from(opening.through);
+        futures::stream::iter(opening.items.into_iter().map(Ok))
+            .chain(follow_live(thread, inbox, encoder))
+            .right_stream()
+    };
+    futures::stream::once(opening).flatten()
+}
+
+fn follow_live(
+    thread: String,
+    inbox: Arc<ThreadInbox>,
+    encoder: Encoder,
+) -> impl Stream<Item = StreamItem> + Send {
+    let state = Some((thread, inbox, encoder));
+    futures::stream::unfold(state, |state| async move {
+        let (thread, inbox, mut encoder) = state?;
+        let next = match inbox.next().await {
+            Ok(events) => {
+                let items = events.iter().map(|event| event.item.clone()).collect();
+                encoder.encode(items).map_err(|error| error.to_string())
+            }
+            Err(overflow) => Err(overflow.to_string()),
+        };
+        let (items, state) = match next {
+            Ok(items) => (
+                items.into_iter().map(Ok).collect(),
+                Some((thread, inbox, encoder)),
+            ),
+            Err(reason) => {
+                let message = format!("Failed while streaming orchestration V2 thread {thread}");
+                eprintln!("{message}: {reason}");
+                let failure = Failure::Fail(json!({
+                    "_tag": "OrchestrationV2GetThreadProjectionError",
+                    "threadId": thread,
+                    "message": message,
+                    "cause": { "name": "LiveStreamBufferError", "message": reason },
+                }));
+                (vec![Err(failure)], None)
+            }
+        };
+        Some((futures::stream::iter(items), state))
+    })
+    .flatten()
 }
 
 pub fn projection(store: &ShellStore, payload: &Value) -> Result<Value, Failure> {

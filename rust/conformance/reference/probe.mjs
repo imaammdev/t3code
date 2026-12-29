@@ -234,3 +234,55 @@ export function save(indent = 2) {
     console.log(`${String(summary).padEnd(28)} ${probe.name}`);
   }
 }
+
+/** A connection that stays open: calls and streams share it, as in a client. */
+export async function connect(bearer = token) {
+  const url = `${baseUrl.replace(/^http/, "ws")}/ws?${PROTOCOL}&wsTicket=${encodeURIComponent(await ticket("", bearer))}`;
+  const ws = new WebSocket(url);
+  const waiting = new Map();
+  const streams = new Map();
+  let last = 0;
+  ws.addEventListener("message", (event) => {
+    for (const frame of flat([JSON.parse(event.data)])) {
+      const probe = streams.get(frame.requestId);
+      if (frame._tag === "Chunk") {
+        probe.items.push(...frame.values);
+        probe.heardAt = Date.now();
+        ws.send(JSON.stringify({ _tag: "Ack", requestId: frame.requestId }));
+      } else if (frame._tag === "Exit") {
+        if (probe) probe.exit = frame.exit;
+        waiting.get(frame.requestId)?.(frame);
+      }
+    }
+  });
+  await new Promise((resolve, reject) => {
+    ws.addEventListener("open", resolve);
+    ws.addEventListener("error", reject);
+  });
+  const send = (tag, payload) => {
+    const frame = request(String(++last), tag, payload);
+    ws.send(JSON.stringify(frame));
+    return frame;
+  };
+  return {
+    call: (name, tag, payload) =>
+      new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`no answer: ${name}`)), 20_000);
+        const frame = send(tag, payload);
+        waiting.set(frame.id, (answer) => {
+          clearTimeout(timer);
+          const transcript = [
+            { from: "client", frame },
+            { from: "server", frame: answer },
+          ];
+          resolve({ name, outcome: "completed", transcript });
+        });
+      }),
+    subscribe: (name, tag, payload) => {
+      const probe = { name, tag, payload, items: [], exit: null, heardAt: Date.now() };
+      streams.set(send(tag, payload).id, probe);
+      return probe;
+    },
+    close: () => ws.close(),
+  };
+}

@@ -1,6 +1,6 @@
 //! Reads the shell's rows from the original server's database.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
@@ -10,9 +10,11 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params_from_iter};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::changes::Changed;
 use super::thread::Rows;
 use super::{CONTRACT, Cursor, Object, Trims, thread, trim};
 use crate::auth::now_millis;
+use crate::events::pruned_through;
 
 #[derive(Debug)]
 pub enum ReadError {
@@ -201,20 +203,100 @@ impl ShellStore {
         read(&transaction)
     }
 
-    /// Which run of the event log a cursor taken now belongs to. Each server
-    /// starts a run before its first event; this one goes on in the newest
-    /// until it has one to write.
-    pub fn event_log_id(&self) -> Result<Option<String>, ReadError> {
+    /// What decides whether a client at `cursor` can go on from there.
+    pub(super) fn resume_facts(&self, cursor: &Cursor) -> Result<ResumeFacts, ReadError> {
+        self.read(|connection| {
+            Ok(ResumeFacts {
+                head: latest_sequence(connection)?,
+                holds_cursor: holds_cursor(connection, cursor)?,
+                pruned_through: pruned_through(connection)?,
+            })
+        })
+    }
+
+    /// The size of the events a replay would read.
+    pub(super) fn replay_bytes(&self, after: i64, through: i64) -> Result<i64, ReadError> {
+        self.read(|connection| {
+            let range = [
+                ("afterSequence", &after.into()),
+                ("throughSequence", &through.into()),
+            ];
+            let stats = run(connection, crate::thread::query("shellReplayStats"), &range)?;
+            Ok(stats[0]["rawPayloadBytes"].as_i64().unwrap_or(0))
+        })
+    }
+
+    pub(super) fn replay_rows(&self, after: i64, through: i64) -> Result<Vec<Object>, ReadError> {
+        self.read(|connection| {
+            let query = crate::thread::query("shellReplayEvents");
+            let mut all = Vec::new();
+            let mut after = after;
+            // The query reads a page at a time.
+            loop {
+                let range = [
+                    ("afterSequence", &after.into()),
+                    ("throughSequence", &through.into()),
+                ];
+                let page = run(connection, query, &range)?;
+                let Some(last) = page.last() else {
+                    return Ok(all);
+                };
+                after = last["sequence"].as_i64().unwrap_or(through);
+                all.extend(page);
+            }
+        })
+    }
+
+    pub(super) fn active_subagents(&self) -> Result<HashSet<String>, ReadError> {
+        self.read(|connection| {
+            Ok(run(connection, &QUERIES.index, &[])?
+                .iter()
+                .filter(|row| row["relationship_to_parent"] == "subagent")
+                .filter_map(|row| row["thread_id"].as_str().map(str::to_owned))
+                .collect())
+        })
+    }
+
+    pub(super) fn newest_log(&self) -> Result<Option<String>, ReadError> {
         self.read(|connection| Ok(newest_log(connection)?))
     }
 
-    /// Whether a client at `cursor` has already seen everything there is.
-    pub fn is_current(&self, cursor: &Cursor) -> Result<bool, ReadError> {
-        self.read(|connection| {
-            Ok(
-                cursor.sequence == latest_sequence(connection)?
-                    && holds_cursor(connection, cursor)?,
-            )
+    /// The rows of what changed, as they are now.
+    pub(super) fn current(&self, changed: &[Changed]) -> Result<Current, ReadError> {
+        let ids = |project: bool| -> Vec<&str> {
+            let changed = changed.iter().filter(|change| change.project == project);
+            changed.map(|change| change.id.as_str()).collect()
+        };
+        let (threads, projects) = (ids(false), ids(true));
+        let (rows, archived, projects) = self.read(|connection| {
+            let rows = match threads.is_empty() {
+                true => Rows::default(),
+                false => read_threads(connection, Which::Among(&json!(threads)))?,
+            };
+            let archived = match rows.threads.len() == threads.len() {
+                true => Vec::new(),
+                false => archived_among(connection, &json!(threads))?,
+            };
+            let projects = match projects.is_empty() {
+                true => Vec::new(),
+                false => run(connection, &QUERIES.projects, &[])?
+                    .into_iter()
+                    .filter(|row| projects.iter().any(|id| row["projectId"] == *id))
+                    .collect(),
+            };
+            Ok((rows, archived, projects))
+        })?;
+        let of = |id: &Value| id.as_str().unwrap_or_default().to_owned();
+        Ok(Current {
+            threads: thread::shells(rows)?
+                .into_iter()
+                .map(|shell| (of(&shell["id"]), shell))
+                .collect(),
+            archived: archived.into_iter().collect(),
+            projects: projects
+                .iter()
+                .map(|row| project_shell(row).map(|shell| (of(&shell["id"]), shell)))
+                .collect::<Result<_, _>>()?,
         })
     }
 
@@ -360,6 +442,31 @@ impl ShellStore {
     }
 }
 
+/// What a resuming client's cursor is checked against.
+pub(super) struct ResumeFacts {
+    pub head: i64,
+    pub holds_cursor: bool,
+    pub pruned_through: i64,
+}
+
+/// Rows read again after a change. A thread in neither list is gone.
+pub(super) struct Current {
+    pub threads: HashMap<String, Object>,
+    pub archived: HashSet<String>,
+    pub projects: HashMap<String, Value>,
+}
+
+fn archived_among(connection: &Connection, ids: &Value) -> Result<Vec<String>, rusqlite::Error> {
+    connection
+        .prepare_cached(
+            "SELECT thread_id FROM orchestration_v2_projection_threads
+             WHERE deleted_at IS NULL AND archived_at IS NOT NULL
+               AND thread_id IN (SELECT value FROM json_each(?1))",
+        )?
+        .query_map([ids.to_string()], |row| row.get(0))?
+        .collect()
+}
+
 fn listing(sequence: i64, threads: Vec<Object>) -> Object {
     let mut listing = Object::new();
     listing.insert("snapshotSequence".into(), sequence.into());
@@ -384,6 +491,18 @@ pub(crate) fn text_list(rows: &[Object], column: &str) -> Value {
     )
     .to_string()
     .into()
+}
+
+/// The shell row of one thread, archived or not.
+pub(crate) fn thread_shell(connection: &Connection, id: &str) -> Result<Option<Object>, ReadError> {
+    for which in [Which::Among(&json!([id])), Which::Archived] {
+        let shells = thread::shells(read_threads(connection, which)?)?;
+        let found = shells.into_iter().find(|shell| shell["id"] == id);
+        if found.is_some() {
+            return Ok(found);
+        }
+    }
+    Ok(None)
 }
 
 fn read_threads(connection: &Connection, which: Which) -> Result<Rows, ReadError> {
@@ -525,7 +644,7 @@ pub(crate) fn holds_cursor(
     })
 }
 
-fn project_shell(row: &Object) -> Result<Value, ReadError> {
+pub(crate) fn project_shell(row: &Object) -> Result<Value, ReadError> {
     let parsed = |column: &str| match &row[column] {
         Value::String(text) => serde_json::from_str::<Value>(text).map_err(|error| {
             ReadError::Document(format!("{column} of project {}: {error}", row["projectId"]))

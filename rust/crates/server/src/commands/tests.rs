@@ -29,7 +29,7 @@ fn defect(outcome: Result<Value, Failure>) -> String {
 
 impl State {
     fn commands(&self) -> Commands {
-        Commands::new(self.directory.path())
+        Commands::new(self.directory.path(), Arc::default())
     }
 
     fn all(&self, sql: &str) -> Vec<Object> {
@@ -136,10 +136,10 @@ fn a_deleted_thread_cannot_be_visited() {
 fn what_is_not_ported_writes_nothing() {
     let state = State::new();
     let commands = state.commands();
-    let archive = json!({ "type": "thread.archive", "commandId": "c1", "threadId": "parent" });
+    let stop = json!({ "type": "thread.stop", "commandId": "c1", "threadId": "parent" });
     assert_eq!(
-        defect(commands.dispatch(&archive)),
-        "\"thread.archive is not ported to the Rust server yet.\""
+        defect(commands.dispatch(&stop)),
+        "\"thread.stop is not ported to the Rust server yet.\""
     );
     for (key, value) in [("searchQuery", "cafe\u{301}"), ("visitedAt", "2026-03-01")] {
         let mut odd = visit("c1", "parent");
@@ -161,4 +161,81 @@ fn a_directory_another_server_owns_is_not_written() {
     assert_eq!(state.count("orchestration_events"), 3);
     owner.execute_batch("ROLLBACK").unwrap();
     commands.dispatch(&visit("c1", "parent")).unwrap();
+}
+
+#[test]
+fn a_thread_a_provider_holds_is_left_alone() {
+    let state = State::new();
+    let commands = state.commands();
+    state
+        .database
+        .execute_batch(
+            r#"INSERT INTO orchestration_v2_projection_provider_sessions
+                 (provider_session_id, thread_id, provider, status, updated_at, payload_json)
+               VALUES ('s', 'parent', 'codex', 'ready', '', '{}');
+               INSERT INTO orchestration_v2_projection_provider_session_bindings
+               VALUES ('s', 'parent')"#,
+        )
+        .unwrap();
+    for kind in ["thread.archive", "thread.settle", "thread.delete"] {
+        defect(
+            commands.dispatch(&json!({ "type": kind, "commandId": kind, "threadId": "parent" })),
+        );
+    }
+    assert_eq!(state.count("orchestration_events"), 3);
+    assert_eq!(state.count("orchestration_command_receipts"), 0);
+    assert_eq!(state.count("orchestration_v2_effect_outbox"), 0);
+}
+
+#[test]
+fn a_project_comes_and_goes_with_its_threads() {
+    let state = State::new();
+    let commands = state.commands();
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let ask = |id: &str, kind: &str, more: Value| {
+        let mut command = json!({ "type": kind, "commandId": id, "projectId": "new" });
+        let more = more.as_object().unwrap().clone();
+        command.as_object_mut().unwrap().extend(more);
+        commands.mutate_project(&command)
+    };
+    let place = json!({ "title": "New", "workspaceRoot": root.to_str() });
+    let made = ask("c1", "project.create", place.clone()).unwrap();
+    assert_eq!(made["title"], "New");
+    let again = told(ask("c2", "project.create", place));
+    assert_eq!(again["cause"]["name"], "ProjectInvalidError");
+    let renamed = ask("c3", "project.update", json!({ "title": "Other" })).unwrap();
+    assert_eq!(renamed["title"], "Other");
+
+    state.add_thread("inside", json!({ "projectId": "new" }));
+    state
+        .database
+        .execute_batch(
+            "UPDATE orchestration_v2_projection_threads SET project_id = 'new'
+             WHERE thread_id = 'inside'",
+        )
+        .unwrap();
+    let full = told(ask("c4", "project.delete", json!({})));
+    assert_eq!(full["cause"]["name"], "ProjectNotEmptyError");
+    let sequence =
+        state.all("SELECT MAX(sequence) AS at FROM orchestration_events")[0]["at"].clone();
+    let sure = json!({
+        "force": true,
+        "expectedThreadIds": ["inside"],
+        "snapshotSequence": sequence,
+    });
+    ask("c5", "project.delete", sure).unwrap();
+    assert!(state.payload("inside")["deletedAt"].is_string());
+    let gone = told(ask("c6", "project.update", json!({ "title": "x" })));
+    assert_eq!(gone["cause"]["name"], "ProjectNotFoundError");
+}
+
+#[test]
+fn only_a_bare_logout_signs_out() {
+    let send = |text: &str, attachments: Value| json!({ "type": "message.dispatch", "text": text, "attachments": attachments });
+    assert!(signs_out(&send(" /logout ", json!([]))));
+    assert!(!signs_out(&send("/logout now", json!([]))));
+    assert!(!signs_out(&send("/logout", json!([{}]))));
+    let task = json!({ "type": "delegated_task.request", "task": "/logout" });
+    assert!(signs_out(&task));
 }

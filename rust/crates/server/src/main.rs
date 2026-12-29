@@ -15,6 +15,7 @@ use server::auth::{now_millis, to_iso};
 use server::commands::Commands;
 use server::environment::Environment;
 use server::lifecycle::Lifecycle;
+use server::live::Hub;
 use server::rpc::Services;
 use server::shell::ShellStore;
 
@@ -83,6 +84,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         auth.descriptor.clone(),
     ));
     let shell = Arc::new(ShellStore::new(&config.state_dir));
+    let hub = Arc::new(Hub::default());
+    let commands = Arc::new(Commands::new(&config.state_dir, hub.clone()));
     let assets = Arc::new(Assets::open(&config.state_dir)?);
 
     let bind = host.unwrap_or_else(|| "127.0.0.1".into());
@@ -94,12 +97,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         shell: shell.clone(),
         assets: assets.clone(),
         lifecycle: Arc::new(lifecycle),
-        commands: Arc::new(Commands::new(&config.state_dir)),
+        hub: hub.clone(),
+        commands: commands.clone(),
     };
+    // Before a client is served, so that every cursor belongs to this run's log.
+    if let Err(reason) = commands.open() {
+        eprintln!("serving without saving changes: {reason}");
+    }
     let state = AppState {
         auth,
         rpc: Arc::new(server::rpc::router(services)),
         shell,
+        hub,
         environment,
         assets,
     };

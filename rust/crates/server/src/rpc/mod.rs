@@ -19,11 +19,12 @@ pub use methods::{LEGACY_SCOPE_PARENTS, METHODS};
 use crate::assets::Assets;
 use crate::auth::http::{Auth, Session};
 use crate::auth::{access, now_millis, to_iso};
-use crate::commands::Commands;
+use crate::commands::{self, Commands};
 use crate::config_stream;
 use crate::contract_data::check_payload;
 use crate::environment::Environment;
 use crate::lifecycle::Lifecycle;
+use crate::live::Hub;
 use crate::project_file;
 use crate::settings::{Settings, SettingsClient};
 use crate::shell::{self, ShellStore};
@@ -68,10 +69,15 @@ pub fn authorization_error(required: &str) -> Value {
 }
 
 pub fn authorize(session: &Session, method: &Method) -> Result<(), Failure> {
-    if session.scopes.iter().any(|scope| scope == method.scope) {
-        Ok(())
-    } else {
-        Err(Failure::Fail(authorization_error(method.scope)))
+    require(session, method.scope)
+}
+
+/// Refuses a session without a permission. A few calls need more than their
+/// method does, for what they carry.
+fn require(session: &Session, permission: &str) -> Result<(), Failure> {
+    match session.scopes.iter().any(|scope| scope == permission) {
+        true => Ok(()),
+        false => Err(Failure::Fail(authorization_error(permission))),
     }
 }
 
@@ -204,6 +210,7 @@ pub struct Services {
     pub auth: Arc<Auth>,
     pub environment: Arc<Environment>,
     pub shell: Arc<ShellStore>,
+    pub hub: Arc<Hub>,
     pub assets: Arc<Assets>,
     pub lifecycle: Arc<Lifecycle>,
     pub commands: Arc<Commands>,
@@ -250,6 +257,7 @@ fn ported(services: Services) -> Methods {
         auth,
         environment,
         shell,
+        hub,
         assets,
         lifecycle,
         commands,
@@ -259,8 +267,10 @@ fn ported(services: Services) -> Methods {
     let for_files = environment.clone();
     let for_traces = environment.clone();
     let for_vcs = environment.clone();
+    let for_projects = commands.clone();
     let for_threads = shell.clone();
     let opened = shell.clone();
+    let shell_hub = hub.clone();
     let terminal_manager_id = uuid::Uuid::new_v4().to_string();
     Methods::new()
         .unary("server.probe", |_caller, _call| async {
@@ -286,15 +296,18 @@ fn ported(services: Services) -> Methods {
             config_stream::subscribe(for_stream.clone(), caller.settings_client, call.payload)
         })
         .stream("orchestration.subscribeShell", move |_caller, call| {
-            shell::subscribe(shell.clone(), call.payload)
+            shell::subscribe(shell.clone(), shell_hub.clone(), call.payload)
         })
-        .stream("orchestration.subscribeThread", move |_caller, call| {
-            let store = opened.clone();
-            opening(blocking(move || {
-                check_payload("orchestration.subscribeThread", &call.payload)?;
-                thread::opening(&store, &call.payload)
-            }))
-        })
+        .stream(
+            "orchestration.subscribeThread",
+            move |_caller, call| match check_payload("orchestration.subscribeThread", &call.payload)
+            {
+                Ok(()) => {
+                    thread::subscribe(opened.clone(), hub.clone(), call.payload).left_stream()
+                }
+                Err(refused) => futures::stream::iter([Err(refused)]).right_stream(),
+            },
+        )
         .read(
             "orchestration.getThreadProjection",
             &for_threads,
@@ -322,9 +335,24 @@ fn ported(services: Services) -> Methods {
             &for_threads,
             shell::older_settled,
         )
-        .unary("orchestration.dispatchCommand", move |_caller, call| {
+        .unary("orchestration.dispatchCommand", move |caller, call| {
             let commands = commands.clone();
-            blocking(move || commands.dispatch(&call.payload))
+            blocking(move || {
+                if commands::signs_out(&call.payload) {
+                    require(&caller.session, "providers:manage")?;
+                }
+                commands.dispatch(&call.payload)
+            })
+        })
+        .unary("projects.mutate", move |caller, call| {
+            let commands = for_projects.clone();
+            blocking(move || {
+                // A script is a command this host runs, wherever it is saved.
+                if call.payload["type"] != "project.delete" && !call.payload["scripts"].is_null() {
+                    require(&caller.session, "settings:write")?;
+                }
+                commands.mutate_project(&call.payload)
+            })
         })
         // A suggestion follows a finished turn, and no turn runs here. The
         // original keeps none between runs of the server either.
@@ -457,13 +485,15 @@ mod tests {
             String::new(),
             crate::auth::http::descriptor(&config),
         );
+        let hub = Arc::new(Hub::default());
         let services = Services {
             auth: Arc::new(Auth::new(&config, crate::auth::sessions::tests::store())),
             lifecycle: Arc::new(Lifecycle::starting(&environment, "")),
             environment: Arc::new(environment),
             shell: Arc::new(ShellStore::new(nowhere)),
             assets: Arc::new(Assets::new(nowhere, vec![0; 32])),
-            commands: Arc::new(Commands::new(nowhere)),
+            commands: Arc::new(Commands::new(nowhere, hub.clone())),
+            hub,
         };
         assert_eq!(
             ported(services).registered,
@@ -482,6 +512,7 @@ mod tests {
                 "orchestration.getArchivedShellSnapshot",
                 "orchestration.getOlderSettledThreads",
                 "orchestration.dispatchCommand",
+                "projects.mutate",
                 "orchestration.subscribePromptSuggestion",
                 "server.reportClientActivity",
                 "server.getProviderRuntimeModeLimits",

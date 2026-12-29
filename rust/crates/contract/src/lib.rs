@@ -42,6 +42,8 @@ pub const COMMANDS_JSON: &str = include_str!("../schema/commands.json");
 pub const COMMAND_CASES_JSON: &str = include_str!("../schema/command-cases.json");
 /// The tables and indexes that SQL names, for tests to run it against.
 pub const STATE_TABLES_SQL: &str = include_str!("../schema/state-tables.sql");
+/// How much the streams that follow a client hold back, resend and replay.
+pub const LIVE_JSON: &str = include_str!("../schema/live.json");
 /// The upstream release whose wire contract this crate was exported from.
 pub const UPSTREAM_JSON: &str = include_str!("../schema/upstream.json");
 

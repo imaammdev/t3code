@@ -140,6 +140,11 @@ fn patterns<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<Regex>, D::
 static CODECS: LazyLock<Codecs> =
     LazyLock::new(|| serde_json::from_str(contract::THREAD_CODECS_JSON).expect("contract data"));
 
+/// Whether there is a record of the kind `root` names.
+pub fn is_record(root: &str) -> bool {
+    CODECS.roots.contains_key(root)
+}
+
 /// Reads `value` as one record of the kind `root` names.
 pub fn read(root: &str, value: &Value) -> Result<Value, String> {
     CODECS.read(CODECS.roots[root], value, Use::Reading)
@@ -302,9 +307,11 @@ impl Codecs {
                     read.insert(name.clone(), Value::Null);
                 }
                 Some(found) => {
-                    let found = self
-                        .read(*node, found, to)
-                        .map_err(|reason| format!("in {name}: {reason}"))?;
+                    let found = match self.read(*node, found, to) {
+                        // How JSON says `undefined`, which means left out.
+                        Err(_) if found.is_null() && *optional == 1 => Value::Null,
+                        read => read.map_err(|reason| format!("in {name}: {reason}"))?,
+                    };
                     read.insert(name.clone(), found);
                 }
                 None => match self.default(*node) {

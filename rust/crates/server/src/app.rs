@@ -19,6 +19,7 @@ use crate::assets::Assets;
 use crate::auth::http::{Auth, trace_id};
 use crate::auth::now_millis;
 use crate::environment::Environment;
+use crate::live::Hub;
 use crate::rpc::Caller;
 use crate::settings::{CLIENT_CAPABILITIES_QUERY_PARAM, SettingsClient};
 use crate::shell::{self, Cursor, ShellStore, Trims, WireOptions};
@@ -35,6 +36,7 @@ pub struct AppState {
     pub rpc: Arc<Router<Caller>>,
     pub environment: Arc<Environment>,
     pub shell: Arc<ShellStore>,
+    pub hub: Arc<Hub>,
     pub assets: Arc<Assets>,
 }
 
@@ -168,9 +170,9 @@ async fn shell_snapshot(
         compact: flag("compactShell"),
         intern: flag("compactIds"),
     };
-    let store = state.shell;
+    let (store, hub) = (state.shell, state.hub);
     let read = tokio::task::spawn_blocking(move || {
-        shell::http_snapshot(&store, cursor.as_ref(), trims, options)
+        shell::http_snapshot(&store, &hub, cursor.as_ref(), trims, options)
             .map_err(|error| error.to_string())
     });
     match read.await.unwrap_or_else(|panic| Err(panic.to_string())) {

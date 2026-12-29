@@ -4,6 +4,7 @@
 
 import * as NodeModule from "node:module";
 
+import { PORTED_COMMANDS } from "./export-commands.mjs";
 import { threadCases } from "./export-thread-cases.mjs";
 import { historyStatements } from "./export-thread-history.mjs";
 
@@ -229,7 +230,27 @@ export async function recordCodecs({ effect, load }) {
       contextTransfers: contracts.OrchestrationV2ContextTransferJson,
     }).map(([name, schema]) => [name, walk(schema.ast)]),
   );
-  return { roots, nodes };
+  // What each event carries: one of the records above, or a shape of its own.
+  const [first, ...others] = contracts.OrchestrationV2DomainEventJson.members;
+  const events = {};
+  for (const { fields } of [first, ...others]) {
+    const at = walk(fields.payload.ast);
+    const literals = fields.type.literals ?? [fields.type.literal];
+    const name = Object.keys(roots).find((root) => roots[root] === at) ?? literals[0];
+    roots[name] = at;
+    for (const type of literals) events[type] = name;
+  }
+  // What a client asks for, so that its text is trimmed and its times read as the original does.
+  const { ProjectMutation } = await load("packages/contracts/src/project.ts");
+  for (const { ast, fields } of [
+    ...contracts.OrchestrationV2Command.members,
+    ...ProjectMutation.members,
+  ]) {
+    const type = fields.type.literal;
+    if (PORTED_COMMANDS.includes(type)) roots[`command:${type}`] = walk(ast);
+  }
+  const eventFields = Object.keys(first.fields).filter((name) => name !== "payload");
+  return { roots, nodes, events, eventFields };
 }
 
 const TIME = "2020-01-01T00:00:00.000Z";
@@ -696,6 +717,7 @@ export async function threadLogStatements({ effect, load, sqlLayerOver }) {
     ["$thread", "threadId"],
     [900_001, "afterSequence"],
     [900_002, "throughSequence"],
+    [900_003, "eventLimit"],
   ]);
   const notes = [];
   const execute = (sql, params) =>
@@ -722,6 +744,7 @@ export async function threadLogStatements({ effect, load, sqlLayerOver }) {
     ),
   );
   const store = Context.get(context, Store.OrchestrationEventStore);
+  const Stream = await effect("Stream");
   const only = async (read) => {
     notes.length = 0;
     await Effect.runPromiseExit(read);
@@ -732,6 +755,32 @@ export async function threadLogStatements({ effect, load, sqlLayerOver }) {
   return {
     latestSequence: await only(store.latestAgentSequence("$thread")),
     prunedThrough: await only(store.prunedThroughSequence),
+    replayStats: await only(
+      store.getAgentReplayStats({
+        threadId: "$thread",
+        afterSequence: 900_001,
+        throughSequence: 900_002,
+        maxEvents: 900_002,
+      }),
+    ),
+    replayEvents: await only(
+      Stream.runDrain(
+        store.readAgentEvents({
+          threadId: "$thread",
+          afterSequence: 900_001,
+          throughSequence: 900_002,
+          limit: 129,
+        }),
+      ),
+    ),
+    shellReplayStats: await only(
+      store.getReplayStats({ afterSequence: 900_001, throughSequence: 900_002 }),
+    ),
+    shellReplayEvents: await only(
+      Stream.runDrain(
+        store.readApplicationEvents({ afterSequence: 900_001, throughSequence: 900_002 }),
+      ),
+    ),
   };
 }
 

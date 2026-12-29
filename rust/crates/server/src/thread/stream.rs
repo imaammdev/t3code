@@ -1,15 +1,19 @@
 //! What a client is sent when it opens a thread, over the socket and over HTTP.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::bounded::{self, Bounded};
+use super::coalesce::coalesce;
+use super::follow::Encoder;
 use super::paging::Mode;
 use super::rules::RULES;
-use super::store::{self, Snapshot, ThreadError, Window};
+use super::store::{self, Reader, Snapshot, ThreadError, Window};
+use crate::events::{Event, Events, limits, pruned_through};
 use crate::shell::{Cursor, Object, ReadError, holds_cursor, newest_log};
 
 /// The shorter forms a client says it can read.
@@ -105,6 +109,7 @@ fn bounded_fields(
     thread: &str,
     accepts: Accepts,
     snapshot: &mut Object,
+    encoder: Option<&mut Encoder>,
 ) -> Result<(), ThreadError> {
     let window = Window {
         row_limit: RULES.snapshot_row_limit,
@@ -131,6 +136,9 @@ fn bounded_fields(
     }
     let omitted = accepts.compact_turn_items && projection.omit_shown();
     let mut projection = projection.encode()?;
+    if let Some(encoder) = encoder {
+        encoder.seed(&projection, omitted);
+    }
     let ids = accepts.compact_ids.then(|| intern(&mut projection));
     let mut set = |key: &str, value: Value| snapshot.insert(key.into(), value);
     set("snapshotSequence", sequence.into());
@@ -156,6 +164,7 @@ fn whole_fields(
     thread: &str,
     accepts: Accepts,
     snapshot: &mut Object,
+    encoder: Option<&mut Encoder>,
 ) -> Result<(), ThreadError> {
     let Snapshot {
         mut projection,
@@ -169,51 +178,123 @@ fn whole_fields(
     if accepts.deduped_bodies {
         projection.dedupe();
     }
+    let projection = projection.encode()?;
+    if let Some(encoder) = encoder {
+        encoder.seed(&projection, false);
+    }
     snapshot.insert("snapshotSequence".into(), sequence.into());
-    snapshot.insert("projection".into(), projection.encode()?);
+    snapshot.insert("projection".into(), projection);
     Ok(())
 }
 
-/// Whether a client at `after` has missed nothing of the thread. There is no
-/// log to replay a gap from yet, so any gap is a fresh start.
-fn is_current(connection: &Connection, thread: &str, cursor: &Cursor) -> Result<bool, ReadError> {
+/// Everything a client at `cursor` missed, or None when it needs a new snapshot.
+fn missed(
+    connection: &Connection,
+    thread: &str,
+    cursor: &Cursor,
+) -> Result<Option<(Events, i64)>, ReadError> {
+    let limits = limits();
+    let after = cursor.sequence;
     let newest = store::latest_sequence(connection, thread)?;
-    Ok(cursor.sequence == newest && holds_cursor(connection, cursor)?)
+    if !holds_cursor(connection, cursor)? || after > newest {
+        return Ok(None);
+    }
+    // An idle thread's cursor is at its own last event, so nothing is replayed.
+    if after == newest {
+        return Ok(Some((Events::new(), newest)));
+    }
+    if after < pruned_through(connection)? {
+        return Ok(None);
+    }
+    let mut reader = Reader::new(connection, thread);
+    reader
+        .bind("afterSequence", after)
+        .bind("throughSequence", newest)
+        .bind("eventLimit", limits.replay_events as i64 + 1);
+    let stats = reader.row("replayStats")?;
+    let count = |key: &str| stats[key].as_i64().unwrap_or(0);
+    if count("eventCount") > limits.replay_events as i64
+        || count("rawPayloadBytes") > limits.replay_stored_bytes
+    {
+        return Ok(None);
+    }
+    // One made again under its old id starts over, unless it is gone too.
+    if count("hasCreateEvent") != 0
+        && let Ok(stored) = store::stored_thread(connection, thread)
+        && stored["deletedAt"].is_null()
+    {
+        return Ok(None);
+    }
+    let mut events = Events::new();
+    for row in reader.rows("replayEvents")? {
+        events.extend(Event::stored(&row)?.map(Arc::new));
+    }
+    if let Some(deleted) = events
+        .iter()
+        .rposition(|event| event.kind() == "thread.deleted")
+    {
+        events.drain(..deleted);
+    }
+    let events = coalesce(events);
+    let bytes: usize = events.iter().map(|event| event.bytes()).sum();
+    let fits = events.len() <= limits.replay_events && bytes <= limits.replay_bytes;
+    Ok(fits.then_some((events, newest)))
 }
 
-/// The items `orchestration.subscribeThread` opens with.
-pub fn opening(connection: &Connection, payload: &Value) -> Result<Vec<Value>, ThreadError> {
+/// What a thread's stream starts with, and the last event that covers.
+pub struct Opening {
+    pub items: Vec<Value>,
+    pub through: i64,
+}
+
+/// The items `orchestration.subscribeThread` opens with: what the client
+/// missed, or the thread as it is now.
+pub fn opening(
+    connection: &Connection,
+    payload: &Value,
+    encoder: &mut Encoder,
+) -> Result<Opening, ThreadError> {
     let flag = |key: &str| payload[key] == true;
     let thread = store::text(&payload["threadId"]);
     let event_log_id = payload["eventLogId"].as_str();
-    let cursor = payload["afterSequence"].as_i64().map(|sequence| Cursor {
-        sequence,
-        event_log_id: event_log_id.map(str::to_owned),
-    });
-    let holds_everything = match &cursor {
-        Some(cursor) => is_current(connection, thread, cursor)?,
-        None => false,
-    };
-    let mut items = Vec::new();
-    if !holds_everything {
-        let is_bounded = flag("acceptBoundedSnapshot");
-        let accepts = Accepts {
-            compact_turn_items: flag("acceptCompactTurnItems"),
-            deduped_bodies: flag("acceptDedupedBodies"),
-            compact_ids: flag("acceptCompactIds"),
-            compact_item_bodies: flag("acceptCompactItemBodies"),
-            pruned_messages: is_bounded && flag("acceptPrunedOffWindowMessages"),
-            history_gap: flag("acceptHistoryGap"),
-            ..Accepts::read(flag("acceptDeferredWork"), flag("acceptDeferredTurns"))
-        };
-        let mut item = Object::new();
-        item.insert("kind".into(), "snapshot".into());
-        match is_bounded {
-            true => bounded_fields(connection, thread, accepts, &mut item)?,
-            false => whole_fields(connection, thread, accepts, &mut item)?,
+    let missed = match payload["afterSequence"].as_i64() {
+        None => None,
+        Some(sequence) => {
+            let event_log_id = event_log_id.map(str::to_owned);
+            let cursor = Cursor {
+                sequence,
+                event_log_id,
+            };
+            missed(connection, thread, &cursor)?
         }
-        items.push(item.into());
-    }
+    };
+    let (mut items, through) = match missed {
+        Some((events, through)) => {
+            let items = events.iter().map(|event| event.item.clone()).collect();
+            (encoder.encode(items)?, through)
+        }
+        None => {
+            let is_bounded = flag("acceptBoundedSnapshot");
+            let accepts = Accepts {
+                compact_turn_items: flag("acceptCompactTurnItems"),
+                deduped_bodies: flag("acceptDedupedBodies"),
+                compact_ids: flag("acceptCompactIds"),
+                compact_item_bodies: flag("acceptCompactItemBodies"),
+                pruned_messages: is_bounded && flag("acceptPrunedOffWindowMessages"),
+                history_gap: flag("acceptHistoryGap"),
+                ..Accepts::read(flag("acceptDeferredWork"), flag("acceptDeferredTurns"))
+            };
+            let mut item = Object::new();
+            item.insert("kind".into(), "snapshot".into());
+            let encoder = Some(encoder);
+            match is_bounded {
+                true => bounded_fields(connection, thread, accepts, &mut item, encoder)?,
+                false => whole_fields(connection, thread, accepts, &mut item, encoder)?,
+            }
+            let through = item["snapshotSequence"].as_i64().unwrap_or(0);
+            (vec![item.into()], through)
+        }
+    };
     if flag("requestCompletionMarker") {
         let mut marker = json!({ "kind": "synchronized" });
         if let Some(log) = newest_log(connection)?
@@ -223,7 +304,7 @@ pub fn opening(connection: &Connection, payload: &Value) -> Result<Vec<Value>, T
         }
         items.push(marker);
     }
-    Ok(items)
+    Ok(Opening { items, through })
 }
 
 /// A bounded snapshot as HTTP sends it, and the tag that names its content.
@@ -238,7 +319,7 @@ pub fn http_bounded(
     accepts: Accepts,
 ) -> Result<TaggedSnapshot, ThreadError> {
     let mut snapshot = Object::new();
-    bounded_fields(connection, thread, accepts, &mut snapshot)?;
+    bounded_fields(connection, thread, accepts, &mut snapshot, None)?;
     let json = Value::Object(snapshot).to_string();
     let hash = Sha256::digest(json.as_bytes());
     let hash: String = hash[..16]
@@ -256,6 +337,6 @@ pub fn http_bounded(
 /// All of a thread as HTTP sends it.
 pub fn http_whole(connection: &Connection, thread: &str) -> Result<Value, ThreadError> {
     let mut snapshot = Object::new();
-    whole_fields(connection, thread, Accepts::default(), &mut snapshot)?;
+    whole_fields(connection, thread, Accepts::default(), &mut snapshot, None)?;
     Ok(snapshot.into())
 }

@@ -1,11 +1,18 @@
-//! Commands a client sends to change a thread. Only `thread.visit`, which
-//! records that the user saw a thread, is ported: it writes the event, the
-//! receipt and the projection the original writes, with the original's SQL.
+//! Commands a client sends to change threads and projects.
+//!
+//! Each is decided from the rows as they are, then written whole or not at all
+//! in one transaction: its events, the projection, its receipt and the work it
+//! leaves for the outbox, with the original's SQL. The streams hear of it once
+//! it is committed.
 
+mod commit;
+mod delete;
 mod opens;
+mod projects;
+mod threads;
 
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
@@ -13,12 +20,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use wire_rpc::Failure;
 
-use crate::auth::{EpochMillis, from_iso, now_millis, to_iso};
-use crate::contract_data::{check_payload, trimmed};
+use crate::auth::{EpochMillis, now_millis, to_iso};
+use crate::contract_data::{check_payload, js_trim};
+use crate::events::Events;
+use crate::live::Hub;
+use crate::settings::Settings;
 use crate::shell::{Object, Query, ReadError, run};
 use crate::thread::{self, ThreadError};
-
-const VISIT: &str = "thread.visit";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +40,14 @@ struct Statements {
     append: Query,
     project: Query,
     projected: Query,
+    queue_script: Query,
+    drop_script: Query,
+    enqueue: Query,
+    mark_cleanup: Query,
+    cancel_effects: Query,
+    find_project: Query,
+    upsert_project: Query,
+    append_project: Query,
 }
 
 #[derive(Deserialize)]
@@ -49,6 +65,7 @@ static SQL: LazyLock<Statements> = LazyLock::new(|| {
 const RETAINED_LOGS: usize = 1000;
 
 /// Why a command was not carried out, as the original names it.
+#[derive(Debug)]
 enum Refusal {
     /// This server cannot carry it out, so nothing is recorded.
     Unported(String),
@@ -72,43 +89,58 @@ impl From<rusqlite::Error> for Refusal {
     }
 }
 
-impl Refusal {
+/// Which command, for its receipt and for what is said when it is refused.
+#[derive(Clone, Copy)]
+struct Call<'a> {
+    command: &'a str,
+    kind: &'a str,
+    /// The thread it names, which its receipt is kept under.
+    thread: &'a str,
+}
+
+impl Call<'_> {
+    fn failed_message(&self) -> String {
+        let Self { command, kind, .. } = self;
+        format!("Failed to dispatch orchestration command {kind} ({command}).")
+    }
+
+    fn failed(&self, why: Value) -> Value {
+        json!({
+            "name": "OrchestratorDispatchError",
+            "message": self.failed_message(),
+            "cause": why,
+        })
+    }
+
     /// An error the original reports with only a reason for its cause.
-    fn refused(command: &str, reason: String) -> Self {
-        let message = format!("Failed to dispatch orchestration command {VISIT} ({command}).");
-        Self::Told {
-            cause: json!({
-                "name": "OrchestratorDispatchError",
-                "message": message,
-                "cause": reason,
-            }),
-            message: reason,
-        }
+    fn refused(&self, reason: impl Into<String>) -> Refusal {
+        let message = reason.into();
+        let cause = self.failed(message.as_str().into());
+        Refusal::Told { message, cause }
     }
 
-    fn told(name: &str, message: String) -> Self {
-        let cause = json!({ "name": name, "message": message });
-        Self::Told { message, cause }
+    /// The same, about the thread the command names.
+    fn refused_thread(&self, reason: &str) -> Refusal {
+        self.refused(format!("Thread {} {reason}", self.thread))
     }
 
-    fn into_failure(self, command: &str) -> Failure {
-        let (message, cause) = match self {
-            Self::Unported(reason) => return Failure::Die(reason.into()),
-            Self::Failed(error) => {
-                eprintln!("command {command}: {error}");
-                let message =
-                    format!("Failed to dispatch orchestration command {VISIT} ({command}).");
-                (
-                    None,
-                    json!({ "name": "OrchestratorDispatchError", "message": message }),
-                )
+    fn into_failure(self, refusal: Refusal) -> Failure {
+        let (message, cause) = match refusal {
+            Refusal::Unported(reason) => return Failure::Die(reason.into()),
+            Refusal::Failed(error) => {
+                eprintln!("command {}: {error}", self.command);
+                let cause = json!({
+                    "name": "OrchestratorDispatchError",
+                    "message": self.failed_message(),
+                });
+                (None, cause)
             }
-            Self::Told { message, cause } => (Some(message), cause),
+            Refusal::Told { message, cause } => (Some(message), cause),
         };
         let mut error = json!({
             "_tag": "OrchestrationV2DispatchCommandError",
-            "commandId": command,
-            "commandType": VISIT,
+            "commandId": self.command,
+            "commandType": self.kind,
             "message": "Failed to dispatch orchestration V2 command",
         });
         if let Some(message) = message {
@@ -117,6 +149,33 @@ impl Refusal {
         }
         error["cause"] = cause;
         Failure::Fail(error)
+    }
+}
+
+impl Refusal {
+    fn told(name: &str, message: String) -> Self {
+        let cause = json!({ "name": name, "message": message });
+        Self::Told { message, cause }
+    }
+
+    fn unported(what: impl Into<String>) -> Self {
+        Self::Unported(format!(
+            "The Rust server cannot do this yet: {}.",
+            what.into()
+        ))
+    }
+
+    fn of_thread(thread: &str, error: ThreadError) -> Self {
+        match error {
+            ThreadError::Read(error) => error.into(),
+            ThreadError::NotFound => {
+                let error = thread::not_found(thread);
+                Self::Told {
+                    message: thread::text(&error["cause"]["message"]).to_owned(),
+                    cause: error,
+                }
+            }
+        }
     }
 }
 
@@ -129,55 +188,128 @@ struct Writer {
 
 pub struct Commands {
     state_dir: PathBuf,
-    /// Opened by the first command, so a server nobody writes through never
-    /// takes the directory from another.
+    hub: Arc<Hub>,
     writer: Mutex<Option<Writer>>,
 }
 
-struct Visit<'a> {
-    command: &'a str,
-    thread: &'a str,
-    visited_at: &'a str,
-    opened: bool,
-    search: &'a str,
+/// Reads a command as its contract declares it, with what surrounds its texts
+/// trimmed. One this server does not know is refused by name.
+fn read_command(payload: &Value) -> Result<Value, Failure> {
+    let kind = payload["type"].as_str().unwrap_or("a command with no type");
+    let root = format!("command:{kind}");
+    if !thread::is_record(&root) {
+        let reason = format!("{kind} is not ported to the Rust server yet.");
+        return Err(Failure::Die(reason.into()));
+    }
+    check_payload(kind, payload)?;
+    thread::read_record(&root, payload).map_err(|reason| Failure::Die(misfit(&reason).into()))
+}
+
+/// Says what does not fit in the original's words: the problem, then where.
+fn misfit(reason: &str) -> String {
+    let mut path = String::new();
+    let mut rest = reason;
+    while let Some((name, after)) = rest.strip_prefix("in ").and_then(|at| at.split_once(": ")) {
+        path.push_str(&format!("[{name:?}]"));
+        rest = after;
+    }
+    let problem = match rest {
+        "a blank string" => "Expected a non-blank string",
+        problem => problem,
+    };
+    match path.is_empty() {
+        true => problem.to_owned(),
+        false => format!("{problem}\n  at {path}"),
+    }
+}
+
+/// Whether a command's message signs a provider account out, which takes the
+/// permission to manage providers. With attachments it is an ordinary message.
+pub fn signs_out(payload: &Value) -> bool {
+    let is_bare = |attachments: &Value| attachments.as_array().is_some_and(Vec::is_empty);
+    let text = match payload["type"].as_str() {
+        Some("message.dispatch" | "queued-run.edit") if is_bare(&payload["attachments"]) => {
+            &payload["text"]
+        }
+        Some("delegated_task.request") => &payload["task"],
+        _ => return false,
+    };
+    js_trim(thread::text(text)).to_lowercase() == "/logout"
 }
 
 impl Commands {
-    pub fn new(state_dir: &Path) -> Self {
+    pub fn new(state_dir: &Path, hub: Arc<Hub>) -> Self {
         Self {
             state_dir: state_dir.to_owned(),
+            hub,
             writer: Mutex::new(None),
         }
     }
 
-    /// `orchestration.dispatchCommand`.
-    pub fn dispatch(&self, payload: &Value) -> Result<Value, Failure> {
-        let kind = payload["type"].as_str().unwrap_or("a command with no type");
-        if kind != VISIT {
-            return Err(Failure::Die(
-                format!("{kind} is not ported to the Rust server yet.").into(),
-            ));
-        }
-        check_payload(VISIT, payload)?;
-        let visit = Visit {
-            command: trimmed(payload, &["commandId"])?,
-            thread: trimmed(payload, &["threadId"])?,
-            visited_at: payload["visitedAt"].as_str().unwrap_or_default(),
-            opened: payload["opened"] == true,
-            search: payload["searchQuery"].as_str().unwrap_or_default(),
-        };
+    /// Takes the state directory and starts this run's event log, so that the
+    /// cursors handed out from now on belong to it. Without it the server
+    /// still reads, and each command tries again.
+    pub fn open(&self) -> Result<(), String> {
+        self.write(|_| Ok((Events::new(), ())))
+            .map_err(|refusal| match refusal {
+                Refusal::Failed(error) => error.to_string(),
+                Refusal::Told { message, .. } | Refusal::Unported(message) => message,
+            })
+    }
+
+    /// Runs `write` alone, then tells the streams of the events it committed.
+    fn write<T>(
+        &self,
+        write: impl FnOnce(&mut Connection) -> Result<(Events, T), Refusal>,
+    ) -> Result<T, Refusal> {
         let mut slot = self
             .writer
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let writer = match &mut *slot {
-            Some(writer) => Ok(writer),
-            slot => Writer::open(&self.state_dir).map(|writer| slot.insert(writer)),
+            Some(writer) => writer,
+            slot => slot.insert(Writer::open(&self.state_dir)?),
         };
-        writer
-            .and_then(|writer| record(&mut writer.database, &visit, now_millis()))
-            .map(|sequence| json!({ "sequence": sequence }))
-            .map_err(|refusal| refusal.into_failure(visit.command))
+        let (events, answer) = write(&mut writer.database)?;
+        // Still holding the writer, so that commits are told in order.
+        if !events.is_empty() {
+            self.hub.publish(&events);
+        }
+        Ok(answer)
+    }
+
+    fn settings(&self) -> Settings {
+        Settings::load(&self.state_dir).0
+    }
+
+    /// `orchestration.dispatchCommand`.
+    pub fn dispatch(&self, payload: &Value) -> Result<Value, Failure> {
+        if thread::text(&payload["type"]).starts_with("project.") {
+            return Err(Failure::Die(
+                format!("Expected a thread command, got {}", payload["type"]).into(),
+            ));
+        }
+        let payload = read_command(payload)?;
+        let call = Call {
+            command: thread::text(&payload["commandId"]),
+            kind: thread::text(&payload["type"]),
+            thread: thread::text(&payload["threadId"]),
+        };
+        self.write(|database| {
+            commit::whole(database, |connection| {
+                commit::thread_command(connection, call, now_millis(), |connection, now| {
+                    threads::decide(connection, call, &payload, now, || self.settings())
+                })
+            })
+        })
+        .map(|sequence| json!({ "sequence": sequence }))
+        .map_err(|refusal| call.into_failure(refusal))
+    }
+
+    /// `projects.mutate`.
+    pub fn mutate_project(&self, payload: &Value) -> Result<Value, Failure> {
+        let payload = read_command(payload)?;
+        projects::mutate(self, &payload)
     }
 }
 
@@ -232,210 +364,6 @@ fn start_log(database: &mut Connection, now: EpochMillis) -> Result<(), rusqlite
         )?;
     }
     transaction.commit()
-}
-
-/// Writes a receipt, or none when the command already has one.
-fn write_receipt(
-    connection: &Connection,
-    statement: &Query,
-    visit: &Visit,
-    at: &Value,
-    sequence: i64,
-    error: Option<&str>,
-) -> Result<Vec<Object>, rusqlite::Error> {
-    let status = if error.is_some() {
-        "rejected"
-    } else {
-        "accepted"
-    };
-    run(
-        connection,
-        statement,
-        &[
-            ("commandId", &visit.command.into()),
-            ("threadId", &visit.thread.into()),
-            ("acceptedAt", at),
-            ("sequence", &sequence.into()),
-            ("status", &status.into()),
-            ("error", &error.into()),
-        ],
-    )
-}
-
-/// What a command that was already handled answers.
-fn replay(receipt: &Object, visit: &Visit) -> Result<i64, Refusal> {
-    let command = visit.command;
-    let of = |key: &str| receipt[key].as_str();
-    if of("aggregateKind") != Some("thread") {
-        return Err(Refusal::refused(
-            command,
-            "Conflicting receipt is not a thread command receipt.".into(),
-        ));
-    }
-    if of("status") == Some("rejected") {
-        let detail = of("error").unwrap_or("Previously rejected.");
-        return Err(Refusal::told(
-            "OrchestratorCommandPreviouslyRejectedError",
-            format!("Command {command} was previously rejected: {detail}"),
-        ));
-    }
-    let handled = of("aggregateId").unwrap_or_default();
-    if handled != visit.thread {
-        return Err(Refusal::told(
-            "OrchestratorCommandIdConflictError",
-            format!(
-                "Command {command} was already handled for thread {handled} and cannot be replayed for {}.",
-                visit.thread
-            ),
-        ));
-    }
-    Ok(receipt["resultSequence"].as_i64().unwrap_or(0))
-}
-
-/// The thread with the visit on it, or None when the visit changes nothing.
-fn plan(
-    connection: &Connection,
-    visit: &Visit,
-    now: EpochMillis,
-) -> Result<Option<(Value, bool)>, Refusal> {
-    let refused = |reason: String| Refusal::refused(visit.command, reason);
-    let mut thread = match thread::stored_thread(connection, visit.thread) {
-        Ok(thread) => thread,
-        Err(ThreadError::Read(error)) => return Err(error.into()),
-        Err(ThreadError::NotFound) => {
-            let error = thread::not_found(visit.thread);
-            return Err(Refusal::Told {
-                message: thread::text(&error["cause"]["message"]).to_owned(),
-                cause: error,
-            });
-        }
-    };
-    if !thread["deletedAt"].is_null() {
-        return Err(refused(format!("Thread {} is deleted.", visit.thread)));
-    }
-    let Some(visited) = from_iso(visit.visited_at) else {
-        // JavaScript reads more forms of a time than this server does.
-        if visit.visited_at.contains(|c: char| c.is_ascii_digit()) {
-            return Err(Refusal::Unported(format!(
-                "The Rust server cannot read the visit time {}.",
-                visit.visited_at
-            )));
-        }
-        return Err(refused(format!(
-            "Thread {} visit time {} is not a valid timestamp.",
-            visit.thread, visit.visited_at
-        )));
-    };
-    let last = thread["lastVisitedAt"].as_str().and_then(from_iso);
-    let moves = last.is_none_or(|last| visited > last);
-    if moves {
-        thread["lastVisitedAt"] = to_iso(visited).into();
-    }
-    if visit.opened {
-        // Timed by this server's clock, so that devices with skewed ones agree.
-        let pick = opens::picked_query(visit.search).ok_or_else(|| {
-            Refusal::Unported("The Rust server cannot normalize this search text yet.".into())
-        })?;
-        thread["opens"] = opens::record(&thread["opens"], now, &pick);
-    }
-    Ok((moves || visit.opened).then_some((thread, visit.opened)))
-}
-
-/// Records a visit whole or not at all, and answers the event it reached.
-fn record(database: &mut Connection, visit: &Visit, now: EpochMillis) -> Result<i64, Refusal> {
-    let transaction = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let at = Value::from(to_iso(now));
-    let command = Value::from(visit.command);
-    if let [receipt] = run(&transaction, &SQL.receipt, &[("commandId", &command)])?.as_slice() {
-        return replay(receipt, visit);
-    }
-    let sequence = match plan(&transaction, visit, now) {
-        Ok(Some((thread, opened))) => {
-            write_receipt(&transaction, &SQL.reserve, visit, &at, 0, None)?;
-            let sequence = write_visit(&transaction, visit, &thread, opened, &at)?;
-            write_receipt(&transaction, &SQL.settle, visit, &at, sequence, None)?;
-            sequence
-        }
-        Ok(None) => {
-            let sequence = thread::latest_sequence(&transaction, visit.thread)?;
-            write_receipt(&transaction, &SQL.reserve, visit, &at, sequence, None)?;
-            sequence
-        }
-        // A refusal is kept, so the same command is refused again.
-        Err(Refusal::Told { message, cause }) => {
-            let sequence = thread::latest_sequence(&transaction, visit.thread)?;
-            write_receipt(
-                &transaction,
-                &SQL.reserve,
-                visit,
-                &at,
-                sequence,
-                Some(&message),
-            )?;
-            transaction.commit()?;
-            return Err(Refusal::Told { message, cause });
-        }
-        Err(refusal) => return Err(refusal),
-    };
-    transaction.commit()?;
-    Ok(sequence)
-}
-
-/// Appends the event, then the thread as it now stands.
-fn write_visit(
-    connection: &Connection,
-    visit: &Visit,
-    thread: &Value,
-    opened: bool,
-    at: &Value,
-) -> Result<i64, Refusal> {
-    let thread = thread::write("thread", thread)
-        .map_err(|reason| ReadError::Document(format!("thread {}: {reason}", visit.thread)))?;
-    let mut event = json!({ "lastVisitedAt": thread["lastVisitedAt"] });
-    if opened {
-        event["opens"] = thread["opens"].clone();
-    }
-    let metadata = json!({ "providerInstanceId": thread["providerInstanceId"] });
-    let id = format!("event:{}", uuid::Uuid::now_v7());
-    let appended = run(
-        connection,
-        &SQL.append,
-        &[
-            ("eventId", &id.into()),
-            ("threadId", &visit.thread.into()),
-            ("occurredAt", at),
-            ("commandId", &visit.command.into()),
-            ("eventPayload", &event.to_string().into()),
-            ("eventMetadata", &metadata.to_string().into()),
-        ],
-    )?;
-    let sequence = appended
-        .first()
-        .and_then(|row| row["sequence"].as_i64())
-        .ok_or_else(|| ReadError::Document("the event log gave no sequence".into()))?;
-    let column = |key: &'static str| (key, &thread[key]);
-    run(
-        connection,
-        &SQL.project,
-        &[
-            ("threadId", &visit.thread.into()),
-            ("threadPayload", &thread.to_string().into()),
-            column("projectId"),
-            column("title"),
-            column("providerInstanceId"),
-            column("runtimeMode"),
-            column("interactionMode"),
-            column("activeProviderThreadId"),
-            column("createdAt"),
-            column("updatedAt"),
-            column("archivedAt"),
-            column("deletedAt"),
-        ],
-    )?;
-    let now = to_iso(now_millis()).into();
-    let done = [("sequence", &sequence.into()), ("now", &now)];
-    run(connection, &SQL.projected, &done)?;
-    Ok(sequence)
 }
 
 #[cfg(test)]

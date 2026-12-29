@@ -74,7 +74,7 @@ fn is_usual(rule: Option<&Value>, value: &Value) -> bool {
     }
 }
 
-fn compact_project(row: Object) -> Object {
+pub(super) fn compact_project(row: Object) -> Object {
     let same_update = row["updatedAt"] == row["createdAt"];
     row.into_iter()
         .filter(|(key, value)| {
@@ -84,7 +84,7 @@ fn compact_project(row: Object) -> Object {
         .collect()
 }
 
-fn compact_thread(row: Object) -> Object {
+pub(super) fn compact_thread(row: Object) -> Object {
     let baseline = match &row["settledAt"] {
         settled @ Value::String(_) => settled,
         _ => &row["createdAt"],

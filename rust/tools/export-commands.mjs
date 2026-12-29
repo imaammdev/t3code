@@ -2,6 +2,36 @@
 // the original's own stores write it with, how a search text folds, and the
 // original's answers for a run of opens.
 
+/** The commands the Rust server carries out, thread commands first. */
+export const PORTED_COMMANDS = [
+  "thread.create",
+  "thread.archive",
+  "thread.unarchive",
+  "thread.delete",
+  "thread.settle",
+  "thread.unsettle",
+  "thread.snooze",
+  "thread.unsnooze",
+  "thread.auto-settle.set",
+  "thread.pin",
+  "thread.unpin",
+  "thread.pin.reorder",
+  "thread.active.reorder",
+  "thread.tag.set",
+  "thread.group.set",
+  "thread.tool-overrides.set",
+  "thread.visit",
+  "thread.mark-unread",
+  "thread.metadata.update",
+  "thread.issue.link",
+  "thread.issue.unlink",
+  "thread.runtime-mode.set",
+  "thread.interaction-mode.set",
+  "project.create",
+  "project.update",
+  "project.delete",
+];
+
 const SEARCH = "packages/shared/src/paletteSearch.ts";
 
 /** Runs of characters as `[first, last]`, for a list too long to spell out. */
@@ -62,6 +92,8 @@ async function statements({ effect, load, sqlLayerOver }) {
   const Events = await load("apps/server/src/persistence/OrchestrationEventStore.ts");
   const Receipts = await load("apps/server/src/orchestration-v2/CommandReceiptStore.ts");
   const Projections = await load("apps/server/src/orchestration-v2/ProjectionStore.ts");
+  const Outbox = await load("apps/server/src/orchestration-v2/EffectOutbox.ts");
+  const Projects = await load("apps/server/src/orchestration-v2/ProjectStore.ts");
   const time = (day) => DateTime.makeUnsafe(`2020-01-0${day}T00:00:00.000Z`);
   const names = new Map([
     ["$thread", "threadId"],
@@ -74,12 +106,20 @@ async function statements({ effect, load, sqlLayerOver }) {
     ["$command", "commandId"],
     ["$event", "eventId"],
     ["$oldest", "oldestLog"],
+    ["$type", "commandType"],
+    ["$worktree", "worktreePath"],
+    ["$session", "providerSessionId"],
+    ["$effect", "effectId"],
+    ["$reason", "reason"],
+    ["preview.cleanup", "effectType"],
+    ["thread.visit-recorded", "eventType"],
     [900_001, "sequence"],
     [DateTime.formatIso(time(1)), "createdAt"],
     [DateTime.formatIso(time(2)), "updatedAt"],
     [DateTime.formatIso(time(3)), "archivedAt"],
     [DateTime.formatIso(time(4)), "deletedAt"],
     [DateTime.formatIso(time(5)), "occurredAt"],
+    [DateTime.formatIso(time(7)), "settledAt"],
   ]);
   const thread = {
     createdBy: "user",
@@ -108,6 +148,7 @@ async function statements({ effect, load, sqlLayerOver }) {
       return { bind: "oldestLogName" };
     if (typeof param === "string" && param.startsWith("{")) {
       if (param.includes('"lineage"')) return { bind: "threadPayload" };
+      if (param.includes('"preview.cleanup"')) return { bind: "effectPayload" };
       return { bind: param.includes("lastVisitedAt") ? "eventPayload" : "eventMetadata" };
     }
     // The clock at the time of the write.
@@ -138,9 +179,13 @@ async function statements({ effect, load, sqlLayerOver }) {
   const context = await Effect.runPromise(
     Effect.scoped(
       Layer.build(
-        Layer.mergeAll(Events.layer, Receipts.layer, Projections.layer).pipe(
-          Layer.provideMerge(base),
-        ),
+        Layer.mergeAll(
+          Events.layer,
+          Receipts.layer,
+          Projections.layer,
+          Outbox.layer,
+          Projects.layer,
+        ).pipe(Layer.provideMerge(base)),
       ),
     ),
   );
@@ -163,7 +208,7 @@ async function statements({ effect, load, sqlLayerOver }) {
   const receipt = {
     commandId: "$command",
     threadId: "$thread",
-    commandType: "thread.visit",
+    commandType: "$type",
     acceptedAt: time(5),
     resultSequence: 900_001,
     status: "accepted",
@@ -173,7 +218,7 @@ async function statements({ effect, load, sqlLayerOver }) {
     sql,
     params: params.map((param, at) => (at in places ? { bind: places[at] } : param)),
   });
-  const receiptPlaces = { 4: "acceptedAt", 6: "status", 7: "error" };
+  const receiptPlaces = { 1: "aggregateKind", 4: "acceptedAt", 6: "status", 7: "error" };
   const event = {
     id: "$event",
     type: "thread.visit-recorded",
@@ -190,7 +235,106 @@ async function statements({ effect, load, sqlLayerOver }) {
   await Effect.runPromise(projections.applyStoredEvents([stored]));
   const writes = notes.filter(({ sql }) => /^\s*(INSERT|UPDATE|DELETE)/.test(sql));
   if (writes.length !== 2) throw new Error(`a visit changes ${writes.length} projections`);
+  const applied = async (type, payload, count) => {
+    notes.length = 0;
+    const next = { ...event, type, payload };
+    await Effect.runPromise(
+      projections.applyStoredEvents([{ sequence: 900_001, commandId: "$command", event: next }]),
+    );
+    const found = notes.filter(({ sql }) => /^\s*(INSERT|UPDATE|DELETE)/.test(sql));
+    if (found.length !== count) throw new Error(`${type} changes ${found.length} projections`);
+    return found;
+  };
+  const decoded = {
+    ...thread,
+    createdAt: time(1),
+    updatedAt: time(2),
+    archivedAt: time(3),
+    deletedAt: time(4),
+    worktreePath: "$worktree",
+    pullRequests: [],
+  };
+  const [queueScript] = await applied(
+    "thread.settled",
+    { ...decoded, settledOverride: "settled", settledAt: time(7) },
+    3,
+  );
+  const [dropScript] = await applied("thread.metadata-updated", decoded, 3);
+  const [detachSession] = await applied(
+    "provider-session.detached",
+    { providerSessionId: "$session", detachedAt: time(5), reason: "$reason" },
+    2,
+  );
+  const projects = Context.get(context, Projects.ProjectStoreV2);
+  const created = {
+    type: "project.created",
+    payload: {
+      projectId: "$project",
+      title: "$title",
+      workspaceRoot: "$root",
+      defaultModelSelection: null,
+      scripts: [],
+      createdAt: "",
+      updatedAt: "",
+    },
+  };
+  const upsertProject = await run(projects.apply(created), /INSERT INTO projection_projects/);
+  const columns = /INSERT INTO projection_projects \(([^)]*)\)/.exec(upsertProject.sql)[1];
+  const appendProject = await run(
+    Effect.ignore(
+      events.appendProjectEvent({
+        type: "project.deleted",
+        eventId: "$event",
+        aggregateKind: "project",
+        aggregateId: "$project",
+        occurredAt: DateTime.formatIso(time(5)),
+        commandId: "$command",
+        causationEventId: null,
+        correlationId: "$command",
+        metadata: {},
+        payload: { projectId: "$project", deletedAt: DateTime.formatIso(time(4)) },
+      }),
+    ),
+    /INSERT INTO orchestration_events/,
+  );
+  const outbox = Context.get(context, Outbox.EffectOutboxV2);
+  const effectOf = (type, id) => ({
+    id,
+    commandId: "$command",
+    threadId: "$thread",
+    availableAt: time(5),
+    request: { type },
+  });
   return {
+    findProject: await run(
+      projects.get("$project", { includeDeleted: true }),
+      /FROM projection_projects/,
+    ),
+    // Bound by column, which is the order the original writes them in.
+    upsertProject: {
+      sql: upsertProject.sql,
+      params: columns.split(",").map((column) => ({ bind: column.trim() })),
+    },
+    appendProject: named(appendProject, { 3: "eventType", 8: "actorKind", 9: "eventPayload" }),
+    queueScript,
+    dropScript,
+    detachSession,
+    enqueue: await run(
+      outbox.enqueue([effectOf("preview.cleanup", "$effect")]),
+      /INSERT INTO orchestration_v2_effect_outbox/,
+    ),
+    markCleanup: await run(
+      outbox.enqueue([effectOf("thread-content.purge", "$effect")]),
+      /^\s*UPDATE orchestration_v2_effect_outbox/,
+    ),
+    cancelEffects: await run(
+      outbox.cancelUnsettled({
+        threadId: "$thread",
+        effectTypes: ["preview.cleanup"],
+        reason: "$reason",
+      }),
+      /^\s*UPDATE orchestration_v2_effect_outbox/,
+    ),
     startLog,
     logs,
     dropLog,

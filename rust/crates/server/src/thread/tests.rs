@@ -100,12 +100,20 @@ fn paged(state: &State, thread: &str) -> Vec<String> {
     rows
 }
 
+fn opened(state: &State, ask: Value) -> Result<Vec<Value>, ThreadError> {
+    let mut encoder = Encoder::new(&ask);
+    read(&state.store(), |connection| {
+        stream::opening(connection, &ask, &mut encoder)
+    })
+    .map(|opening| opening.items)
+}
+
 #[test]
 fn a_thread_opens_with_a_snapshot_and_says_when_it_is_whole() {
     let state = State::new();
     state.add_turns("parent", 2);
     let ask = json!({ "threadId": "parent", "requestCompletionMarker": true });
-    let items = opening(&state.store(), &ask).unwrap();
+    let items = opened(&state, ask).unwrap();
     assert_eq!(items[0]["kind"], "snapshot");
     assert_eq!(ids(&items[0]["projection"]["visibleTurnItems"]).len(), 4);
     assert_eq!(items.last().unwrap()["kind"], "synchronized");
@@ -118,10 +126,10 @@ fn a_thread_opens_with_a_snapshot_and_says_when_it_is_whole() {
         "afterSequence": sequence,
         "eventLogId": items[0]["eventLogId"],
     });
-    let items = opening(&state.store(), &ask).unwrap();
+    let items = opened(&state, ask).unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["kind"], "synchronized");
-    assert!(opening(&state.store(), &json!({ "threadId": "gone" })).is_err());
+    assert!(opened(&state, json!({ "threadId": "gone" })).is_err());
 }
 
 #[test]

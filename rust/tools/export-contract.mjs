@@ -8,7 +8,8 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
-import { exportCommands } from "./export-commands.mjs";
+import { exportCommands, PORTED_COMMANDS } from "./export-commands.mjs";
+import { exportLive } from "./export-live.mjs";
 import { exportThread } from "./export-thread.mjs";
 
 const [repoRoot, outFile, rustFile] = process.argv.slice(2);
@@ -375,12 +376,16 @@ async function exportCalls({ write, sourceOf, privateList }) {
     if (Object.keys(definitions(tag)).length > 0) throw new Error(`${tag} has shared definitions`);
     payloads[tag] = methods[tag].payload.schema;
   }
-  // The only command recorded so far.
-  const visit = methods["orchestration.dispatchCommand"].payload.schema.anyOf.find(
-    ({ properties }) => properties?.type?.enum?.[0] === "thread.visit",
-  );
-  if (JSON.stringify(visit).includes("$ref")) throw new Error("thread.visit names a definition");
-  payloads["thread.visit"] = visit;
+  const commands = methods["orchestration.dispatchCommand"].payload.schema.anyOf;
+  const mutations = methods["projects.mutate"].payload.schema.anyOf;
+  for (const schema of [...commands, ...mutations]) {
+    const type = schema.properties.type.enum[0];
+    if (!PORTED_COMMANDS.includes(type)) continue;
+    // Only the server sets this, and the Rust server refuses a command with it.
+    delete schema.properties.initialMessage;
+    if (JSON.stringify(schema).includes("$ref")) throw new Error(`${type} names a definition`);
+    payloads[type] = schema;
+  }
   // Letters that differ only by case or accent share a group, as `localeCompare` ranks them.
   const base = new Intl.Collator("en", { sensitivity: "base" });
   const collation = [];
@@ -722,6 +727,7 @@ if (rustFile) {
   write("shell-queries.json", statements);
   const commandStatements = await exportCommands({ effect, load, sourceOf, sqlLayerOver, write });
   const threadStatements = await exportThread({ effect, load, sourceOf, sqlLayerOver, write });
+  exportLive({ sourceOf, write });
   NodeFS.writeFileSync(
     NodePath.join(directory, "state-tables.sql"),
     [

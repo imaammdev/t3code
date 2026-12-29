@@ -135,6 +135,11 @@ impl Settings {
         }
     }
 
+    /// One setting as the file and the defaults leave it.
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.document.get(key)
+    }
+
     /// Typed access for server code. Never serialize this back to a client.
     pub fn typed(&self) -> ServerSettings {
         serde_json::from_value(Value::Object(self.document.clone()))

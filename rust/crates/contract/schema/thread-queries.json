@@ -3873,6 +3873,65 @@
       }
     ]
   },
+  "replayStats": {
+    "sql": "\n      SELECT\n        COUNT(*) AS \"eventCount\",\n        COALESCE(SUM(payload_bytes), 0) AS \"rawPayloadBytes\",\n        COALESCE(MAX(event_type = 'thread.created'), 0) AS \"hasCreateEvent\"\n      FROM (\n        SELECT CASE\n    WHEN orchestration_events.event_type IN ('subagent.updated', 'turn-item.updated')\n      AND json_type(orchestration_events.payload_json, '$.promptSequence') = 'integer' THEN octet_length(json_set(\n      json_remove(orchestration_events.payload_json, '$.promptSequence'),\n      '$.prompt',\n      (SELECT json_extract(anchor.payload_json, '$.prompt')\n       FROM orchestration_events AS anchor\n       WHERE anchor.sequence = json_extract(orchestration_events.payload_json, '$.promptSequence'))\n    ))\n    ELSE octet_length(orchestration_events.payload_json)\n  END AS payload_bytes, event_type\n        FROM orchestration_events INDEXED BY idx_orchestration_events_agent_stream_sequence\n        WHERE aggregate_kind = 'thread'\n          AND stream_id = ?\n          AND application_event_version = 2\n          AND sequence > ?\n          AND sequence <= ?\n        ORDER BY sequence ASC\n        LIMIT ?\n      )\n    ",
+    "params": [
+      {
+        "bind": "threadId"
+      },
+      {
+        "bind": "afterSequence"
+      },
+      {
+        "bind": "throughSequence"
+      },
+      {
+        "bind": "eventLimit"
+      }
+    ]
+  },
+  "replayEvents": {
+    "sql": "\n      SELECT\n        sequence,\n        event_id,\n        command_id,\n        aggregate_kind,\n        stream_id,\n        event_type,\n        occurred_at,\n        CASE\n    WHEN orchestration_events.event_type IN ('subagent.updated', 'turn-item.updated')\n      AND json_type(orchestration_events.payload_json, '$.promptSequence') = 'integer' THEN json_set(\n      json_remove(orchestration_events.payload_json, '$.promptSequence'),\n      '$.prompt',\n      (SELECT json_extract(anchor.payload_json, '$.prompt')\n       FROM orchestration_events AS anchor\n       WHERE anchor.sequence = json_extract(orchestration_events.payload_json, '$.promptSequence'))\n    )\n    ELSE orchestration_events.payload_json\n  END AS payload_json,\n        metadata_json,\n        application_event_version,\n        causation_event_id,\n        correlation_id\n      FROM orchestration_events\n      INDEXED BY idx_orchestration_events_agent_stream_sequence\n      WHERE sequence > ?\n        AND sequence <= ?\n        AND (\n          application_event_version = 2 AND aggregate_kind = 'thread'\n        )\n        AND stream_id = ?\n      ORDER BY sequence ASC\n      LIMIT ?\n    ",
+    "params": [
+      {
+        "bind": "afterSequence"
+      },
+      {
+        "bind": "throughSequence"
+      },
+      {
+        "bind": "threadId"
+      },
+      {
+        "value": 129
+      }
+    ]
+  },
+  "shellReplayStats": {
+    "sql": "\n      SELECT\n        COUNT(*) AS \"eventCount\",\n        COALESCE(SUM(CASE\n    WHEN orchestration_events.event_type IN ('subagent.updated', 'turn-item.updated')\n      AND json_type(orchestration_events.payload_json, '$.promptSequence') = 'integer' THEN octet_length(json_set(\n      json_remove(orchestration_events.payload_json, '$.promptSequence'),\n      '$.prompt',\n      (SELECT json_extract(anchor.payload_json, '$.prompt')\n       FROM orchestration_events AS anchor\n       WHERE anchor.sequence = json_extract(orchestration_events.payload_json, '$.promptSequence'))\n    ))\n    ELSE octet_length(orchestration_events.payload_json)\n  END), 0) AS \"rawPayloadBytes\"\n      FROM orchestration_events INDEXED BY idx_orchestration_events_application_high_water\n      WHERE sequence > ?\n        AND sequence <= ?\n        AND (\n          aggregate_kind = 'project'\n          OR (application_event_version = 2 AND aggregate_kind = 'thread')\n        )\n    ",
+    "params": [
+      {
+        "bind": "afterSequence"
+      },
+      {
+        "bind": "throughSequence"
+      }
+    ]
+  },
+  "shellReplayEvents": {
+    "sql": "\n      SELECT\n        sequence,\n        event_id,\n        command_id,\n        aggregate_kind,\n        stream_id,\n        event_type,\n        occurred_at,\n        CASE\n    WHEN orchestration_events.event_type IN ('subagent.updated', 'turn-item.updated')\n      AND json_type(orchestration_events.payload_json, '$.promptSequence') = 'integer' THEN json_set(\n      json_remove(orchestration_events.payload_json, '$.promptSequence'),\n      '$.prompt',\n      (SELECT json_extract(anchor.payload_json, '$.prompt')\n       FROM orchestration_events AS anchor\n       WHERE anchor.sequence = json_extract(orchestration_events.payload_json, '$.promptSequence'))\n    )\n    ELSE orchestration_events.payload_json\n  END AS payload_json,\n        metadata_json,\n        application_event_version,\n        causation_event_id,\n        correlation_id\n      FROM orchestration_events\n      INDEXED BY idx_orchestration_events_application_high_water\n      WHERE sequence > ?\n        AND sequence <= ?\n        AND (\n          aggregate_kind = 'project'\n                    OR (application_event_version = 2 AND aggregate_kind = 'thread')\n        )\n        AND 1=1\n      ORDER BY sequence ASC\n      LIMIT ?\n    ",
+    "params": [
+      {
+        "bind": "afterSequence"
+      },
+      {
+        "bind": "throughSequence"
+      },
+      {
+        "value": 500
+      }
+    ]
+  },
   "timelineRuns": {
     "sql": "\n              SELECT run_id AS id, status, ordinal,\n                CASE WHEN status IN ('cancelled', 'rolled_back')\n                  THEN json_extract(payload_json, '$.startedAt') END AS startedAt\n              FROM orchestration_v2_projection_runs\n              WHERE thread_id = ?\n              ORDER BY ordinal ASC",
     "params": [
