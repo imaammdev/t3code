@@ -5,7 +5,8 @@
 Values that differ on every run (trace ids, expiry times, tickets) are ignored. An icon's signed address holds its expiry,
 so record both servers within the same half hour.
 --verbose prints each differing field. --aside=title,idle leaves out what only depends on how fast a server is: when the
-title of a new thread is given up, and which idle sessions were let go meanwhile. A shell stream that only put its news
+title of a new thread is given up, and which idle sessions were let go meanwhile. --aside=abilities leaves out what agents
+are said to be able to do, which this server narrows to what it has ported. A shell stream that only put its news
 together differently is counted apart when what it says in the end is the same. Exits non-zero when a probe named in --require differs or is missing.
 """
 import json
@@ -48,7 +49,9 @@ def set_aside(items):
 
 def strip(value):
     if isinstance(value, dict):
-        return {k: strip(v) for k, v in value.items() if not ("title" in ASIDE and k in TITLE)}
+        told = TITLE if "title" in ASIDE else set()
+        told = told | {"capabilities"} if "abilities" in ASIDE else told
+        return {k: strip(v) for k, v in value.items() if k not in told}
     return [strip(v) for v in value] if isinstance(value, list) else value
 
 

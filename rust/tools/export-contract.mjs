@@ -9,6 +9,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import { exportAuth } from "./export-auth.mjs";
+import { exportClaude } from "./export-claude.mjs";
 import { exportCleanup } from "./export-cleanup.mjs";
 import { exportCommands, PORTED_COMMANDS } from "./export-commands.mjs";
 import { exportGit } from "./export-git.mjs";
@@ -761,6 +762,7 @@ if (rustFile) {
   exportLive({ sourceOf, write });
   const fromServer = (name) => import(NodeURL.pathToFileURL(requireFromServer.resolve(name)).href);
   await exportProviders({ effect, fromServer, load, privateList, sourceOf, write });
+  await exportClaude({ effect, fromServer, load, repoRoot, sourceOf, write });
   await exportSettings({ effect, load, sourceOf, write });
   NodeFS.writeFileSync(
     NodePath.join(directory, "state-tables.sql"),

@@ -4,7 +4,7 @@ use super::super::threads::stored;
 use super::state::{self, is_at_work};
 use super::steer::{self, Way, Words};
 use super::*;
-use crate::providers::agent::launch_of;
+use crate::providers::{agent::launch_of, claude};
 
 /// What a message may come with that leads to work this server cannot do.
 const UNPORTED: [(&str, &str); 17] = [
@@ -139,7 +139,7 @@ fn next_provider_thread(
     connection: &Connection,
     thread: &Value,
     attempt: &str,
-    ordinal: i64,
+    (driver, ordinal): (&str, i64),
     at: &str,
 ) -> Result<Value, Refusal> {
     let known = state::find(
@@ -151,8 +151,8 @@ fn next_provider_thread(
     let id = thread::text(&thread["id"]);
     let Some(mut known) = known else {
         return Ok(json!({
-            "id": ids::pending_provider_thread(DRIVER, attempt),
-            "driver": DRIVER,
+            "id": ids::pending_provider_thread(driver, attempt),
+            "driver": driver,
             "providerInstanceId": instance,
             "providerSessionId": ids::provider_session(thread::text(instance), id),
             "appThreadId": id,
@@ -288,11 +288,19 @@ pub(in crate::commands) fn refuse_unrunnable(
     settings: &Settings,
     model: &Value,
 ) -> Result<(), Refusal> {
-    match launch_of(settings, thread::text(&model["instanceId"])) {
-        Some(_) => Ok(()),
+    driver_for(settings, model).map(|_| ())
+}
+
+/// The driver of the agent that a choice of model is for.
+fn driver_for(settings: &Settings, model: &Value) -> Result<&'static str, Refusal> {
+    let instance = thread::text(&model["instanceId"]);
+    if launch_of(settings, instance).is_some() {
+        return Ok(DRIVER);
+    }
+    match claude::setup_of(settings, instance) {
+        Some(_) => Ok(claude::DRIVER),
         None => Err(Refusal::unported(format!(
-            "running turns with the provider {}",
-            thread::text(&model["instanceId"])
+            "running turns with the provider {instance}"
         ))),
     }
 }
@@ -531,7 +539,7 @@ pub(in crate::commands) fn send(
             .or(follows)
             .unwrap_or(&thread["modelSelection"])
             .clone();
-        refuse_unrunnable(&settings(), &model)?;
+        let driver = driver_for(&settings(), &model)?;
         if model["instanceId"] != thread["providerInstanceId"] {
             return Err(Refusal::unported(
                 "handing a conversation over to another provider",
@@ -539,11 +547,11 @@ pub(in crate::commands) fn send(
         }
         let mut provider_thread = thread["activeProviderThreadId"].clone();
         if provider_thread.is_null() {
-            let id = ids::queued_provider_thread(DRIVER, &run_id);
+            let id = ids::queued_provider_thread(driver, &run_id);
             provider_thread = id.as_str().into();
             let place = json!({
                 "id": id,
-                "driver": DRIVER,
+                "driver": driver,
                 "providerInstanceId": model["instanceId"],
                 "providerSessionId": null,
                 "appThreadId": call.thread,
@@ -558,7 +566,7 @@ pub(in crate::commands) fn send(
                 "createdAt": at,
                 "updatedAt": at,
             });
-            let about = json!({ "driver": DRIVER, "providerInstanceId": model["instanceId"] });
+            let about = json!({ "driver": driver, "providerInstanceId": model["instanceId"] });
             plan.facts.push(fact(
                 "provider-thread.updated",
                 call.thread,
@@ -590,7 +598,7 @@ pub(in crate::commands) fn send(
         return Ok(plan);
     }
     let model = given.unwrap_or(&thread["modelSelection"]).clone();
-    refuse_unrunnable(&settings(), &model)?;
+    let driver = driver_for(&settings(), &model)?;
     if !is_same_model(&model, &thread["modelSelection"]) {
         let fields = json!({
             "providerInstanceId": model["instanceId"],
@@ -601,8 +609,9 @@ pub(in crate::commands) fn send(
         plan.facts
             .push(of_thread("thread.model-selection-updated", &thread, &at));
     }
-    let provider_thread = next_provider_thread(connection, &thread, &attempt, ordinal, &at)?;
-    let about = json!({ "driver": DRIVER, "providerInstanceId": model["instanceId"] });
+    let provider_thread =
+        next_provider_thread(connection, &thread, &attempt, (driver, ordinal), &at)?;
+    let about = json!({ "driver": driver, "providerInstanceId": model["instanceId"] });
     let mut run = run(&model, &provider_thread["id"]);
     let strategy = &payload["dispatchMode"]["workspaceStrategy"];
     if defers && !strategy.is_null() {
@@ -630,7 +639,7 @@ pub(in crate::commands) fn send(
         &at,
     ));
     if defers {
-        let preparation = super::prepare::item(&run, &at);
+        let preparation = super::prepare::item(driver, &run, &at);
         let about = about_run(&run);
         plan.facts.push(fact(
             "turn-item.updated",
@@ -783,7 +792,9 @@ pub fn start_next(
         ordinal = last.unwrap_or(ordinal) + 1;
     }
     let attempt = thread::text(&next["activeAttemptId"]);
-    let mut provider_thread = next_provider_thread(connection, &thread, attempt, ordinal, at)?;
+    let driver = driver_of(connection, next)?;
+    let mut provider_thread =
+        next_provider_thread(connection, &thread, attempt, (driver, ordinal), at)?;
     if provider_thread["status"] != "error" {
         provider_thread["status"] = "not_loaded".into();
     }

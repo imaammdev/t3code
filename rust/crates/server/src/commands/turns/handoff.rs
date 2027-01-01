@@ -575,17 +575,24 @@ pub(super) fn prompt(context: &str, text: &str) -> String {
 /// too old to be told.
 type Read = (Vec<Value>, Vec<(String, i64)>, usize);
 
-fn read(connection: &Connection, thread: &str, runs: &HashSet<&str>) -> Result<Read, Refusal> {
+/// Reads what runs did, and with `imported` what came into the thread without one.
+fn read(
+    connection: &Connection,
+    thread: &str,
+    runs: &HashSet<&str>,
+    imported: bool,
+) -> Result<Read, Refusal> {
     let limits = &DATA.handoff;
     let mut keys = connection.prepare_cached(
         "SELECT turn_item_id, run_id, type, ordinal
          FROM orchestration_v2_projection_turn_items
-         WHERE thread_id = ?1 AND run_id IN (SELECT value FROM json_each(?2))
+         WHERE thread_id = ?1
+           AND (run_id IN (SELECT value FROM json_each(?2)) OR (?3 AND run_id IS NULL))
          ORDER BY ordinal DESC, turn_item_id DESC",
     )?;
     let wanted = json!(runs.iter().collect::<Vec<_>>()).to_string();
-    let rows = keys.query_map([thread, &wanted], |row| {
-        let row: (String, String, String, i64) =
+    let rows = keys.query_map((thread, &wanted, imported), |row| {
+        let row: (String, Option<String>, String, i64) =
             (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
         Ok(row)
     })?;
@@ -602,7 +609,9 @@ fn read(connection: &Connection, thread: &str, runs: &HashSet<&str>) -> Result<R
             if *count > limits.tool_items {
                 unread += 1;
                 // The newest that is left out says how far.
-                if !past.iter().any(|(known, _)| *known == run) {
+                if let Some(run) = run
+                    && !past.iter().any(|(known, _)| *known == run)
+                {
                     past.push((run, ordinal));
                 }
                 continue;
@@ -615,6 +624,209 @@ fn read(connection: &Connection, thread: &str, runs: &HashSet<&str>) -> Result<R
     Ok((items, past, unread))
 }
 
+/// A handoff of these items, for a run to take along.
+fn made(
+    run: &Value,
+    runs: &[Value],
+    (items, past, unread): (&[&Value], &[(String, i64)], usize),
+    range: (i64, i64),
+    strategy: &str,
+    at: &str,
+) -> Value {
+    let (thread, place) = (thread::text(&run["threadId"]), &run["providerThreadId"]);
+    let status_of = |item: &Value| {
+        let run = runs.iter().find(|run| run["id"] == item["runId"])?;
+        run["status"].as_str()
+    };
+    let messages: Vec<Value> = (items.iter())
+        .filter_map(|item| message(item, status_of(item)))
+        .collect();
+    let ids: Vec<String> = (items.iter())
+        .map(|item| thread::text(&item["id"]).to_owned())
+        .collect();
+    let coverage = coverage(thread, range, &ids);
+    let limits = &DATA.handoff;
+    let budget = limits.byte_cap.min(limits.token_cap * 4);
+    let selected = select(&messages, &coverage, unread, &[], budget);
+    let mut history = json!({
+        "messages": selected.messages,
+        "coverage": coverage,
+        "omittedItems": selected.omitted,
+        "omittedItemIds": selected.omitted_ids,
+    });
+    if !past.is_empty() {
+        let past = past.iter();
+        history["omittedRuns"] = past
+            .map(|(run, ordinal)| json!({ "runId": run, "throughOrdinal": ordinal }))
+            .collect();
+    }
+    let instance = thread::text(&run["providerInstanceId"]);
+    json!({
+        "id": ids::handoff(thread, instance, instance),
+        "transferId": null,
+        "threadId": thread,
+        "targetRunId": run["id"],
+        "fromProviderThreadIds": [place],
+        "toProviderThreadId": place,
+        "coveredRunOrdinals": { "from": range.0, "to": range.1 },
+        "strategy": strategy,
+        "status": "ready",
+        "summaryMessageId": null,
+        "summaryText": render_all(&selected.messages, &selected.context),
+        "history": history,
+        "createdByProviderInstanceId": null,
+        "createdAt": at,
+        "updatedAt": at,
+    })
+}
+
+/// The run that last began with a clean slate. What was before it is not told
+/// again. One that a schedule began is beside the conversation.
+fn boundary(connection: &Connection, runs: &[Value]) -> Result<i64, Refusal> {
+    let mut boundary = 0;
+    for run in runs.iter().filter(|run| run["freshContext"] == true) {
+        let never_began = run["status"] == "cancelled" && run["startedAt"].is_null();
+        if never_began || matches!(thread::text(&run["status"]), "queued" | "rolled_back") {
+            continue;
+        }
+        let scheduled: bool = connection
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM orchestration_v2_projection_turn_items
+                 WHERE run_id = ?1 AND type = 'user_message'
+                   AND json_extract(payload_json, '$.inputIntent') IN ('turn_start', 'queued_turn')
+                   AND json_extract(payload_json, '$.scheduledTaskId') IS NOT NULL)",
+            )?
+            .query_row([thread::text(&run["id"])], |row| row.get(0))?;
+        if !scheduled {
+            boundary = boundary.max(run["ordinal"].as_i64().unwrap_or_default());
+        }
+    }
+    Ok(boundary)
+}
+
+/// The whole history for a conversation that begins anew, as the records to
+/// keep of it.
+#[derive(Debug)]
+pub(super) struct Recovery {
+    pub handoff: Value,
+    pub transfer: Value,
+    /// What the thread shows of it.
+    pub item: Value,
+}
+
+/// What to tell an agent that has lost its conversation. None when nothing was
+/// said before.
+pub(super) fn recovery(
+    connection: &Connection,
+    run: &Value,
+    at: &str,
+) -> Result<Option<Recovery>, Refusal> {
+    let (thread, place) = (thread::text(&run["threadId"]), &run["providerThreadId"]);
+    let ordinal = |run: &Value| run["ordinal"].as_i64().unwrap_or_default();
+    let this = ordinal(run);
+    let runs = state::runs(connection, thread)?;
+    let boundary = boundary(connection, &runs)?;
+    let told: Vec<&Value> = (runs.iter())
+        .filter(|run| ordinal(run) >= boundary && ordinal(run) < this)
+        .filter(|run| run["status"] != "rolled_back")
+        .collect();
+    let ids = told.iter().map(|run| thread::text(&run["id"])).collect();
+    let (items, past, _) = read(connection, thread, &ids, boundary == 0)?;
+    if items.is_empty() && past.is_empty() {
+        return Ok(None);
+    }
+    let from = boundary.max(1);
+    let to = told.iter().map(|run| ordinal(run)).fold(from, i64::max);
+    let unread = count_past(connection, thread, &past)?;
+    let items: Vec<&Value> = items.iter().collect();
+    let strategy = "full_thread_summary";
+    let mut handoff = made(
+        run,
+        &runs,
+        (&items, &past, unread),
+        (from, to),
+        strategy,
+        at,
+    );
+    handoff["transferId"] = ids::recovery(thread).into();
+    let instance = &run["providerInstanceId"];
+    let transfer = json!({
+        "id": handoff["transferId"],
+        "type": "provider_handoff",
+        "sourceThreadId": thread,
+        "targetThreadId": thread,
+        "sourcePoint": { "threadId": thread },
+        "basePoint": null,
+        "sourceProviderInstanceId": instance,
+        "targetProviderInstanceId": instance,
+        "targetRunId": run["id"],
+        "status": "resolved_portable",
+        "resolution": { "strategy": "portable_context", "contextHandoffId": handoff["id"] },
+        "createdBy": "system",
+        "error": null,
+        "createdAt": at,
+        "updatedAt": at,
+        "consumedAt": null,
+    });
+    let before = runs.iter().rfind(|before| {
+        before["providerThreadId"] == *place
+            && ordinal(before) < this
+            && !before["startedAt"].is_null()
+    });
+    let item = json!({
+        "id": ids::signal_item(thread::text(&run["id"]), "resume-fallback-handoff"),
+        "threadId": thread,
+        "runId": run["id"],
+        "nodeId": run["rootNodeId"],
+        "providerThreadId": place,
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 0,
+        "status": "completed",
+        "title": "Recovered context",
+        "startedAt": at,
+        "completedAt": at,
+        "updatedAt": at,
+        "type": "handoff",
+        "contextHandoffId": handoff["id"],
+        "fromProviderThreadIds": [place],
+        "toProviderThreadId": place,
+        "fromProviderInstanceIds": [instance],
+        "toProviderInstanceId": instance,
+        "fromModelSelections": before.map(|run| &run["modelSelection"]).into_iter().collect::<Vec<_>>(),
+        "toModel": run["modelSelection"]["model"],
+        "strategy": strategy,
+        "summary": handoff["summaryText"],
+    });
+    Ok(Some(Recovery {
+        handoff,
+        transfer,
+        item,
+    }))
+}
+
+/// Whether a conversation may hold a history that nobody knows it was given.
+pub(super) fn is_unsure(
+    connection: &Connection,
+    place: &Value,
+    native: &str,
+) -> Result<bool, Refusal> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM orchestration_v2_projection_context_handoffs
+        WHERE json_extract(payload_json, '$.toProviderThreadId') = ?1
+          AND json_extract(payload_json, '$.delivery.nativeThreadId') = ?2
+          AND json_extract(payload_json, '$.delivery.status') = 'pending')";
+    let mut statement = connection.prepare_cached(sql)?;
+    Ok(statement.query_row([thread::text(place), native], |row| row.get(0))?)
+}
+
+/// The conversation a run goes on in: one the agent knows, or one that begins
+/// anew with what can be told of the last.
+pub(super) enum Conversation<'a> {
+    Known,
+    New(Option<&'a Value>),
+}
+
 /// What a run has to tell its agent besides its own message.
 pub(super) fn of_run(
     connection: &Connection,
@@ -622,6 +834,7 @@ pub(super) fn of_run(
     native: &str,
     text: &str,
     at: &str,
+    conversation: &Conversation<'_>,
 ) -> Result<Delivery, Refusal> {
     // A command must open its prompt, so what there is to tell waits.
     if is_command(text) {
@@ -647,7 +860,9 @@ pub(super) fn of_run(
         let attempt = &run["activeAttemptId"];
         turns.iter().any(|turn| turn["runAttemptId"] == *attempt)
     };
+    let is_new = matches!(conversation, Conversation::New(_));
     let missed: Vec<&Value> = (runs.iter())
+        .filter(|_| !is_new)
         .filter(|run| {
             run["ordinal"].as_i64() < ordinal
                 && run["providerThreadId"] == *place
@@ -708,11 +923,19 @@ pub(super) fn of_run(
             pending.push(handoff.clone());
         }
     }
+    // What is meant for this run is newer than the history.
+    if let Conversation::New(Some(history)) = conversation {
+        let own = |handoff: &Value| handoff["targetRunId"] == run["id"];
+        let (now, mut before): (Vec<Value>, Vec<Value>) = pending.into_iter().partition(own);
+        before.push((*history).clone());
+        before.extend(now);
+        pending = before;
+    }
     let stored = pending.len();
     let ids = missed.iter().map(|run| thread::text(&run["id"])).collect();
     let (items, past, _) = match missed.is_empty() {
         true => Read::default(),
-        false => read(connection, thread, &ids)?,
+        false => read(connection, thread, &ids, false)?,
     };
     let is_covered = |id: &str, run: &str, ordinal: i64| {
         covered.contains(id)
@@ -739,61 +962,26 @@ pub(super) fn of_run(
         items.is_empty() && past.is_empty(),
     ) {
         let unread = count_past(connection, thread, &past)?;
-        let status_of = |item: &Value| {
-            let run = runs.iter().find(|run| run["id"] == item["runId"])?;
-            run["status"].as_str()
-        };
-        let messages: Vec<Value> = (items.iter())
-            .filter_map(|item| message(item, status_of(item)))
-            .collect();
-        let ids: Vec<String> = (items.iter())
-            .map(|item| thread::text(&item["id"]).to_owned())
-            .collect();
         let ordinals = |run: &Value| run["ordinal"].as_i64().unwrap_or(1);
         let range = (ordinals(first), ordinals(last));
-        let coverage = coverage(thread, range, &ids);
-        let limits = &DATA.handoff;
-        let budget = limits.byte_cap.min(limits.token_cap * 4);
-        let selected = select(&messages, &coverage, unread, &[], budget);
-        let mut history = json!({
-            "messages": selected.messages,
-            "coverage": coverage,
-            "omittedItems": selected.omitted,
-            "omittedItemIds": selected.omitted_ids,
-        });
-        if !past.is_empty() {
-            let past = past.iter();
-            history["omittedRuns"] = past
-                .map(|(run, ordinal)| json!({ "runId": run, "throughOrdinal": ordinal }))
-                .collect();
-        }
-        let instance = thread::text(&run["providerInstanceId"]);
-        pending.push(json!({
-            "id": ids::handoff(thread, instance, instance),
-            "transferId": null,
-            "threadId": thread,
-            "targetRunId": this,
-            "fromProviderThreadIds": [place],
-            "toProviderThreadId": place,
-            "coveredRunOrdinals": { "from": range.0, "to": range.1 },
-            "strategy": "delta_since_target_last_seen",
-            "status": "ready",
-            "summaryMessageId": null,
-            "summaryText": render_all(&selected.messages, &selected.context),
-            "history": history,
-            "createdByProviderInstanceId": null,
-            "createdAt": at,
-            "updatedAt": at,
-        }));
+        let strategy = "delta_since_target_last_seen";
+        pending.push(made(
+            run,
+            &runs,
+            (&items, &past, unread),
+            range,
+            strategy,
+            at,
+        ));
     }
     if pending.is_empty() {
         return Ok(Delivery::default());
     }
     let taken: HashSet<&str> = (runs.iter())
-        .filter(|run| run["id"] != this && has(&taken, run))
+        .filter(|run| !is_new && run["id"] != this && has(&taken, run))
         .map(|run| thread::text(&run["id"]))
         .collect();
-    let (earlier, _, _) = read(connection, thread, &taken)?;
+    let (earlier, _, _) = read(connection, thread, &taken, false)?;
     let held: usize = (earlier.iter())
         .filter_map(told)
         .map(|text| text.len().div_ceil(4))

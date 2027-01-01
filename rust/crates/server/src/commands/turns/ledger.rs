@@ -12,6 +12,8 @@ use crate::events::{Event, record_of};
 struct Positions {
     known: Vec<Query>,
     kept: Vec<Query>,
+    /// Ahead of everything else in the run.
+    first: Vec<Query>,
     unassigned: Vec<Query>,
 }
 
@@ -131,6 +133,8 @@ fn place(connection: &Connection, facts: &mut [Fact]) -> Result<(), Refusal> {
         let queries = match (ordinal, fact.payload["status"] == "pending") {
             (None, _) => &positions.unassigned,
             (_, true) => &positions.kept,
+            // What an agent is told first is shown first.
+            _ if fact.payload["type"] == "handoff" => &positions.first,
             (_, false) => &positions.known,
         };
         let id = fact.payload["id"].clone();
@@ -175,12 +179,6 @@ pub(in crate::commands) fn append(
         }
         let root = record_of(fact.kind)
             .ok_or_else(|| ReadError::Document(format!("no event is called {}", fact.kind)))?;
-        if fact.kind == "provider-turn.updated" && fact.payload.get("tokenUsage").is_none() {
-            let before = super::state::find(connection, "provider_turns", &fact.payload["id"])?;
-            if let Some(usage) = before.as_ref().and_then(|turn| turn.get("tokenUsage")) {
-                fact.payload["tokenUsage"] = usage.clone();
-            }
-        }
         let mut payload = thread::write(root, &fact.payload).map_err(|reason| {
             ReadError::Document(format!("{} {}: {reason}", fact.kind, fact.payload["id"]))
         })?;
@@ -221,7 +219,19 @@ pub(in crate::commands) fn project(connection: &Connection, fact: &Fact) -> Resu
     if let Some(draft) = draft(fact) {
         return commit::project(connection, &draft);
     }
-    let payload = &fact.payload;
+    let mut kept = None;
+    // How full the conversation is stays known when an update does not say.
+    if fact.kind == "provider-turn.updated" && fact.payload.get("tokenUsage").is_none() {
+        let before = super::state::find(connection, "provider_turns", &fact.payload["id"])?;
+        if let Some(usage) = before.as_ref().and_then(|turn| turn.get("tokenUsage")) {
+            let turn = super::with(&fact.payload, json!({ "tokenUsage": usage }));
+            kept = Some(
+                thread::write(record_of(fact.kind).unwrap_or_default(), &turn)
+                    .map_err(ReadError::Document)?,
+            );
+        }
+    }
+    let payload = kept.as_ref().unwrap_or(&fact.payload);
     let kind = match fact.kind {
         "run.created" => "run.updated",
         "run-attempt.created" => "run-attempt.updated",

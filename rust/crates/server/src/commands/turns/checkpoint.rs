@@ -94,7 +94,8 @@ impl Commands {
                 if now["activeAttemptId"] != run["activeAttemptId"] || !ended(&now) {
                     return Ok((plan, ()));
                 }
-                let about = about_node(&now, &now["rootNodeId"]);
+                let driver = driver_of(connection, &now)?;
+                let about = about_node(driver, &now, &now["rootNodeId"]);
                 for (ordinal, snapshot) in &before {
                     let at_start = &run["requestedAt"];
                     let kept = checkpoint(&now, &scope, *ordinal, snapshot, at_start, false);
@@ -105,7 +106,7 @@ impl Commands {
                 let kept = checkpoint(&now, &scope, ordinal, &snapshot, &at.into(), true);
                 let native = format!("checkpoint:{}", thread::text(&kept["id"]));
                 let fields = json!({
-                    "id": ids::of_item("turn-item", DRIVER, &native),
+                    "id": ids::of_item("turn-item", driver, &native),
                     "status": "completed",
                     "title": null,
                     "type": "checkpoint",

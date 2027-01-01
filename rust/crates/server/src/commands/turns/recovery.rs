@@ -7,10 +7,10 @@ const AT_WORK: &str = "SELECT run.payload_json
     FROM orchestration_v2_projection_runs AS run
     JOIN orchestration_v2_projection_provider_threads AS thread USING (provider_thread_id)
     WHERE run.status IN ('preparing', 'starting', 'running', 'waiting')
-      AND json_extract(thread.payload_json, '$.driver') = ?1";
+      AND json_extract(thread.payload_json, '$.driver') IN (?1, ?2)";
 const OPEN: &str = "SELECT thread_id, payload_json
     FROM orchestration_v2_projection_provider_sessions
-    WHERE status <> 'stopped' AND json_extract(payload_json, '$.driver') = ?1";
+    WHERE status <> 'stopped' AND json_extract(payload_json, '$.driver') IN (?1, ?2)";
 
 /// What ending a session says of it. Its thread may be told why before.
 pub fn session_ended(thread: &str, session: &Value, at: &str) -> [Fact; 2] {
@@ -45,7 +45,7 @@ impl Commands {
             let mut plan = Plan::default();
             let rows = |sql: &str| -> Result<Vec<String>, rusqlite::Error> {
                 let mut statement = connection.prepare(sql)?;
-                let rows = statement.query_map([DRIVER], |row| row.get("payload_json"))?;
+                let rows = statement.query_map(DRIVERS, |row| row.get("payload_json"))?;
                 rows.collect()
             };
             let parsed = |text: &String| -> Result<Value, Refusal> {

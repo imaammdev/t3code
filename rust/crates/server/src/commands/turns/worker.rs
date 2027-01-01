@@ -1,8 +1,10 @@
 //! Takes up the work that turns leave in the outbox.
 
+use super::claude::Actor;
 use super::session::{Order, Session};
 use super::state;
 use super::*;
+use crate::providers::claude::setup_of;
 
 /// How long to wait when the outbox could not be read, or says nothing is due.
 const IDLE: Duration = Duration::from_secs(60);
@@ -138,6 +140,16 @@ impl Commands {
                     None => self.end_lost(text("providerTurnId")).await,
                 }
             }
+            "provider-turn.steer" => {
+                let order = |done| Order::Steer {
+                    request: request.clone(),
+                    done,
+                };
+                match self.order(&session, None, order).await {
+                    Some(done) => done,
+                    None => self.unread(request).await,
+                }
+            }
             "runtime-request.respond" => {
                 let request = request.clone();
                 self.order(&session, None, |done| Order::Respond { request, done })
@@ -166,7 +178,7 @@ impl Commands {
         }
     }
 
-    async fn aside(
+    pub(super) async fn aside(
         self: &Arc<Self>,
         work: impl FnOnce(&Self) -> Result<(), String> + Send + 'static,
     ) -> Result<(), String> {
@@ -231,7 +243,11 @@ impl Commands {
                 (Some(known), _) => known.clone(),
                 (None, None) => return None,
                 (None, Some(instance)) => {
-                    let orders = Session::start(self.clone(), session.to_owned(), instance);
+                    let start = match setup_of(&self.settings(), &instance).is_some() {
+                        true => Actor::start,
+                        false => Session::start,
+                    };
+                    let orders = start(self.clone(), session.to_owned(), instance);
                     sessions.insert(session.to_owned(), orders.clone());
                     orders
                 }

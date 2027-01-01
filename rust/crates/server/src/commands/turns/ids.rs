@@ -141,6 +141,14 @@ pub fn handoff(thread: &str, from: &str, to: &str) -> String {
     )
 }
 
+/// What moves a thread's history to a conversation that begins anew.
+pub fn recovery(thread: &str) -> String {
+    let unique = Uuid::new_v4().to_string();
+    let kind = ["type", "provider_resume_fallback"];
+    let threads = ["source-thread", thread, "target-thread", thread, &unique];
+    joined("context-transfer", &[&kind[..], &threads[..]].concat())
+}
+
 /// An id of the provider's own, kept apart from those of other instances.
 pub fn scoped(instance: &str, native: &str) -> String {
     format!("provider-instance:{}:{native}", encoded(instance))

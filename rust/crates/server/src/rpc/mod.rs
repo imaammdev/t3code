@@ -460,7 +460,7 @@ fn ported(services: Services) -> Methods {
             let providers = for_refresh.providers.clone();
             async move {
                 let input = decoded("server.refreshProviders", &call.payload)?;
-                Ok(providers::refreshed(&providers, &input))
+                Ok(providers::refreshed(&providers, &input).await)
             }
         })
         .stream("subscribeServerConfig", move |caller, call| {

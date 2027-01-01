@@ -56,7 +56,7 @@ fn interrupt(
     let root = state::find(connection, "nodes", &run["rootNodeId"])?.ok_or_else(no)?;
     let provider_thread =
         state::find(connection, "provider_threads", &run["providerThreadId"])?.ok_or_else(no)?;
-    if provider_thread["driver"] != DRIVER {
+    if !can_run(&provider_thread["driver"]) {
         return Err(Refusal::unported("interrupting this provider"));
     }
     let turns = "AND status IN ('pending', 'running') ORDER BY ordinal";
@@ -323,7 +323,7 @@ pub(in crate::commands) fn decide_detach(
                 "Provider session {id} does not belong to thread {thread}."
             ))
         })?;
-    if session["driver"] != DRIVER {
+    if !can_run(&session["driver"]) {
         return Err(Refusal::unported("ending this provider's session"));
     }
     let mut plan = Plan::default();
@@ -398,7 +398,12 @@ pub(in crate::commands) fn decide_respond(
         }
     }
     let decision = payload["decision"].as_str();
-    if given("feedback").is_some() {
+    let feedback = given("feedback").filter(|said| {
+        capability["supportsFeedback"] == true
+            && decision == Some("decline")
+            && !js_trim(thread::text(said)).is_empty()
+    });
+    if given("feedback").is_some() && feedback.is_none() {
         return Err(call.refused(
             "Feedback requires a live approval that supports it and a decline decision.",
         ));
@@ -418,7 +423,7 @@ pub(in crate::commands) fn decide_respond(
         let session = thread::text(session_id);
         call.refused(format!("Provider session {session} was not found."))
     })?;
-    if session["driver"] != DRIVER {
+    if !can_run(&session["driver"]) {
         return Err(Refusal::unported("answering this provider"));
     }
     let node = state::find(connection, "nodes", &request["nodeId"])?;
@@ -481,12 +486,18 @@ pub(in crate::commands) fn decide_respond(
             Some(format!("{}\n{shown}", thread::text(&question["question"])))
         })
         .collect();
-    if !replies.is_empty() {
+    if !replies.is_empty() || feedback.is_some() {
         // Whoever a client says it is, it speaks for its user.
         let by = "user";
         let source = given("creationSource").cloned().unwrap_or("web".into());
-        let message = format!("async-answer:{id}");
-        let text = replies.join("\n\n");
+        let (message, source, text) = match feedback {
+            Some(said) => (
+                format!("approval-feedback:{id}"),
+                "server".into(),
+                thread::text(said).to_owned(),
+            ),
+            None => (format!("async-answer:{id}"), source, replies.join("\n\n")),
+        };
         push(
             "message.updated",
             &about,
@@ -542,6 +553,7 @@ pub(in crate::commands) fn decide_respond(
     for (field, value) in [
         ("decision", given("decision")),
         ("answers", answers.as_ref()),
+        ("feedback", feedback),
     ] {
         if let Some(value) = value {
             resolved[field] = value.clone();
@@ -593,7 +605,7 @@ pub(in crate::commands) fn detach(
     at: &str,
 ) -> Result<(), Refusal> {
     for session in state::live_sessions(connection, thread)? {
-        if session["driver"] != DRIVER {
+        if !can_run(&session["driver"]) {
             return Err(Refusal::unported("ending this provider's session"));
         }
         push_detached(plan, command, thread, &session, Some(reason), at);

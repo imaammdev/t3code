@@ -11,10 +11,10 @@ const RESTARTED: &str =
     "Cancelled because the server restarted before the provider work completed.";
 
 /// The item that shows a folder being prepared.
-pub(super) fn item(run: &Value, at: &str) -> Value {
+pub(super) fn item(driver: &str, run: &Value, at: &str) -> Value {
     let id = format!("workspace-preparation:{}", thread::text(&run["id"]));
     json!({
-        "id": ids::of_item("turn-item", DRIVER, &id),
+        "id": ids::of_item("turn-item", driver, &id),
         "threadId": run["threadId"],
         "runId": run["id"],
         "nodeId": run["rootNodeId"],

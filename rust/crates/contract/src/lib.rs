@@ -82,6 +82,9 @@ pub const TURNS_JSON: &str = include_str!("../schema/turns.json");
 pub const LAUNCH_JSON: &str = include_str!("../schema/launch.json");
 /// Texts as a search reads them, with what the original answers.
 pub const TURN_CASES_JSON: &str = include_str!("../schema/turn-cases.json");
+/// Claude's models and what each is asked for with, and what it is told.
+pub const CLAUDE_JSON: &str = include_str!("../schema/claude.json");
+pub const CLAUDE_CASES_JSON: &str = include_str!("../schema/claude-cases.json");
 pub const WORKSPACE_JSON: &str = include_str!("../schema/workspace.json");
 
 #[cfg(test)]

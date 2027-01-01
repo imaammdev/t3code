@@ -1,31 +1,37 @@
 //! The provider instances named in settings and what each reports.
 //!
-//! One agent runs here, the development agent that replays recorded turns. An
-//! instance of any other driver is listed only while it is off, which is then
+//! Two agents run here: Claude Code, and the development agent that replays
+//! recorded turns. An instance of any other driver is listed only while it is off, which is then
 //! the whole truth about it; one that is on is left out, because this server
 //! cannot tell whether it would work.
 
+pub mod abilities;
 pub mod agent;
+pub mod claude;
 mod probe;
 pub mod snapshot;
 pub mod wire;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
-use tokio::sync::{broadcast, watch};
+use tokio::sync::{Notify, broadcast, watch};
 use tokio::task::AbortHandle;
 
 use crate::auth::{now_millis, to_iso};
 use crate::settings::{Settings, SettingsError, SettingsStore};
 use agent::Launch;
+use claude::Setup;
+use claude::status::{self, Said, Silence, Version};
 pub use probe::limit;
 use probe::{ProbeFailure, Probed};
 use snapshot::{Checked, Instance, Kind, PROVIDERS};
 
 const REPLAY_ID: &str = "devReplay";
+/// How long what Claude said of its account is good for.
+const SAID_FOR: Duration = Duration::from_secs(5 * 60);
 
 pub type Reports = Arc<Vec<Value>>;
 
@@ -39,6 +45,8 @@ struct Entry {
     accepted: Option<Vec<Value>>,
     cached: Option<(Probed, Instant)>,
     short_answers: u32,
+    /// What Claude last said of itself, and until when it counts.
+    said: Option<(Said, Instant)>,
     asking: Option<AbortHandle>,
     /// Which question an answer belongs to: an older one no longer counts.
     question: u64,
@@ -57,6 +65,8 @@ pub struct Registry {
     settings: Arc<SettingsStore>,
     entries: Mutex<Vec<Entry>>,
     reports: watch::Sender<Reports>,
+    /// Told whenever a check ends.
+    checked: Notify,
 }
 
 fn now() -> String {
@@ -133,6 +143,7 @@ impl Registry {
             settings,
             entries: Mutex::default(),
             reports: watch::channel(Reports::default()).0,
+            checked: Notify::new(),
         }
     }
 
@@ -191,6 +202,7 @@ impl Registry {
                         accepted: None,
                         cached: None,
                         short_answers: 0,
+                        said: None,
                         asking: None,
                     };
                     self.check(&mut entry);
@@ -228,6 +240,18 @@ impl Registry {
             Kind::Unknown | Kind::Off => {
                 let report = entry.instance.at_rest(&now);
                 entry.report = Some(snapshot::merge(entry.report.as_ref(), report));
+                return;
+            }
+            Kind::Claude(setup) => {
+                if entry.report.is_none() {
+                    let base = entry.instance.base(&now);
+                    entry.report = Some(status::pending(&base, &setup));
+                }
+                if let Some(asking) = entry.asking.take() {
+                    asking.abort();
+                }
+                entry.question += 1;
+                entry.asking = Some(self.ask_claude(entry, setup));
                 return;
             }
             Kind::Replay(launch) => launch,
@@ -277,6 +301,97 @@ impl Registry {
         .abort_handle()
     }
 
+    fn ask_claude(self: &Arc<Self>, entry: &Entry, setup: Setup) -> AbortHandle {
+        let registry = self.clone();
+        let (instance, question) = (entry.instance.clone(), entry.question);
+        let known = entry.said.clone();
+        tokio::spawn(async move {
+            let base = instance.base(&now());
+            let held = known.clone().filter(|(_, until)| Instant::now() < *until);
+            let is_held = held.is_some();
+            let (version, said) = tokio::join!(status::version(&setup, &registry.cwd), async {
+                match held {
+                    Some((said, _)) => Ok(said),
+                    None => status::probe(&setup, &registry.cwd, true).await,
+                }
+            });
+            // One miss may pass with what was said before, without its old usage.
+            let (said, keeps) = match (said, known) {
+                (Ok(said), known) if is_held => (Ok(said), known),
+                (Ok(said), _) => {
+                    let lasts = if said.has_usage() {
+                        SAID_FOR
+                    } else {
+                        Duration::ZERO
+                    };
+                    (Ok(said.clone()), Some((said, Instant::now() + lasts)))
+                }
+                (Err(_), Some((said, _))) => (Ok(said.without_usage()), None),
+                (Err(silence), None) => (Err(silence), None),
+            };
+            let folder = registry.cwd.to_string_lossy().into_owned();
+            let asked = matches!(version, Version::Found(_)).then_some(&said);
+            let report = status::report(&base, &setup, &folder, &version, asked);
+            let mut entries = registry.lock();
+            let entry = entries
+                .iter_mut()
+                .find(|entry| entry.instance.id == instance.id && entry.question == question);
+            if let Some(entry) = entry {
+                let is_signed_out = report["auth"]["status"] == "unauthenticated";
+                entry.said = keeps.filter(|_| !is_signed_out);
+                entry.asking = None;
+                let report = entry.instance.dress(&report);
+                entry.report = Some(snapshot::merge(entry.report.as_ref(), report));
+                registry.publish(&entries);
+            }
+            drop(entries);
+            registry.checked.notify_waiters();
+        })
+        .abort_handle()
+    }
+
+    /// Waits until no check of Claude is under way.
+    async fn settled(&self, instance_id: Option<&str>) {
+        loop {
+            let checked = self.checked.notified();
+            let is_busy = self.lock().iter().any(|entry| {
+                instance_id.is_none_or(|id| id == entry.instance.id)
+                    && entry.instance.driver() == claude::DRIVER
+                    && entry
+                        .asking
+                        .as_ref()
+                        .is_some_and(|task| !task.is_finished())
+            });
+            if !is_busy {
+                return;
+            }
+            // A check that was replaced tells no one.
+            let _ = tokio::time::timeout(Duration::from_millis(500), checked).await;
+        }
+    }
+
+    /// Asks again how much of a plan is used, and nothing else.
+    async fn refresh_limits(self: &Arc<Self>, instance_id: Option<&str>) {
+        let asked: Vec<(String, Setup)> = (self.lock().iter())
+            .filter(|entry| instance_id.is_none_or(|id| id == entry.instance.id))
+            .filter_map(|entry| match entry.instance.kind() {
+                Kind::Claude(setup) => Some((entry.instance.id.clone(), setup)),
+                _ => None,
+            })
+            .collect();
+        for (id, setup) in asked {
+            let said: Result<Said, Silence> = status::probe(&setup, &self.cwd, false).await;
+            let usage = status::usage(&said);
+            let mut entries = self.lock();
+            let entry = entries.iter_mut().find(|entry| entry.instance.id == id);
+            let report = entry.and_then(|entry| entry.report.as_mut());
+            if let Some(report) = report.filter(|report| report["status"] == "ready") {
+                report["usageLimits"] = usage;
+                self.publish(&entries);
+            }
+        }
+    }
+
     /// Checks one instance again, or all of them. An unknown id checks nothing.
     pub fn refresh(self: &Arc<Self>, instance_id: Option<&str>, forget_models: bool) -> Reports {
         let mut entries = self.lock();
@@ -285,6 +400,7 @@ impl Registry {
                 if forget_models {
                     entry.cached = None;
                     entry.accepted = None;
+                    entry.said = None;
                 }
                 self.check(entry);
             }
@@ -326,19 +442,25 @@ impl Entry {
 }
 
 /// The answer to `server.refreshProviders`.
-pub fn refreshed(registry: &Arc<Registry>, input: &Value) -> Value {
+pub async fn refreshed(registry: &Arc<Registry>, input: &Value) -> Value {
     let asked = |key: &str| input[key] == true;
-    // Usage limits belong to adapters that are not ported, and the replay
-    // agent has no catalog beside its models.
+    let id = input["instanceId"].as_str();
+    if asked("limitsOnly") && !asked("modelCatalogOnly") {
+        registry.refresh_limits(id).await;
+    }
+    // The catalog here is the one this server was built with.
     if asked("modelCatalogOnly") || asked("limitsOnly") {
         return json!({ "providers": [] });
     }
-    let id = input["instanceId"].as_str();
     let cwd = input["cwd"].as_str();
     let reports = match (id, cwd) {
         // No provider that runs here has commands of its own per folder.
         (Some(_), Some(_)) if !asked("reloadSecrets") => registry.get(),
-        _ => registry.refresh(id, asked("refreshModels")),
+        _ => {
+            registry.refresh(id, asked("refreshModels"));
+            registry.settled(id).await;
+            registry.get()
+        }
     };
     let scope = id.zip(cwd);
     if asked("omitProviders") && scope.is_none() {

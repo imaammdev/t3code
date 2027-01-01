@@ -966,6 +966,48 @@
         ]
       }
     ],
+    "context-transfer.updated": [
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_context_transfers (\n                context_transfer_id,\n                source_thread_id,\n                target_thread_id,\n                target_run_id,\n                type,\n                status,\n                updated_at,\n                payload_json\n              )\n              VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n              )\n              ON CONFLICT(context_transfer_id)\n              DO UPDATE SET\n                source_thread_id = excluded.source_thread_id,\n                target_thread_id = excluded.target_thread_id,\n                target_run_id = excluded.target_run_id,\n                type = excluded.type,\n                status = excluded.status,\n                updated_at = excluded.updated_at,\n                payload_json = excluded.payload_json\n            ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "sourceThreadId"
+          },
+          {
+            "bind": "targetThreadId"
+          },
+          {
+            "bind": "targetRunId"
+          },
+          {
+            "bind": "type"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "updatedAt"
+          },
+          {
+            "bind": "payload"
+          }
+        ]
+      },
+      {
+        "sql": "\n  UPDATE orchestration_v2_projection_threads\n  SET updated_at = ?\n  WHERE thread_id = ?\n",
+        "params": [
+          {
+            "bind": "occurredAt"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      }
+    ],
     "checkpoint-scope.created": [
       {
         "sql": "\n              INSERT INTO orchestration_v2_projection_checkpoint_scopes (\n                scope_id,\n                thread_id,\n                run_id,\n                node_id,\n                provider_thread_id,\n                kind,\n                ordinal_within_parent,\n                advances_app_run_count,\n                created_at,\n                payload_json\n              )\n              VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n              )\n              ON CONFLICT(scope_id)\n              DO UPDATE SET\n                thread_id = excluded.thread_id,\n                run_id = excluded.run_id,\n                node_id = excluded.node_id,\n                provider_thread_id = excluded.provider_thread_id,\n                kind = excluded.kind,\n                ordinal_within_parent = excluded.ordinal_within_parent,\n                advances_app_run_count = excluded.advances_app_run_count,\n                created_at = excluded.created_at,\n                payload_json = excluded.payload_json\n            ",
@@ -1173,6 +1215,65 @@
           },
           {
             "bind": "turnItemId"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "turnItemId"
+          }
+        ]
+      },
+      {
+        "sql": "SELECT ordinal FROM orchestration_v2_turn_item_positions\n    WHERE thread_id = ? AND turn_item_id = ?",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "turnItemId"
+          }
+        ]
+      }
+    ],
+    "first": [
+      {
+        "sql": "WITH bounds AS (SELECT ? * 1000000 AS base) UPDATE orchestration_v2_turn_item_positions\n      SET ordinal = (CASE WHEN EXISTS(SELECT 1 FROM orchestration_v2_turn_item_positions WHERE thread_id = ? AND ordinal = (SELECT COALESCE(base,0) FROM bounds)) THEN COALESCE((SELECT MAX(ordinal) FROM orchestration_v2_turn_item_positions WHERE thread_id = ? AND ordinal BETWEEN (SELECT COALESCE(base,0) FROM bounds) AND (SELECT COALESCE(base,0) FROM bounds)+999999),(SELECT COALESCE(base,0) FROM bounds))+1 ELSE (SELECT COALESCE(base,0) FROM bounds) END)\n      WHERE thread_id = ? AND turn_item_id = ? AND ordinal NOT BETWEEN (SELECT base FROM bounds) AND (SELECT base+999999 FROM bounds)",
+        "params": [
+          {
+            "bind": "runOrdinal"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "turnItemId"
+          }
+        ]
+      },
+      {
+        "sql": "WITH bounds AS (SELECT ? * 1000000 AS base) INSERT INTO orchestration_v2_turn_item_positions(thread_id,turn_item_id,ordinal)\n    SELECT ?,?,(CASE WHEN EXISTS(SELECT 1 FROM orchestration_v2_turn_item_positions WHERE thread_id = ? AND ordinal = (SELECT COALESCE(base,0) FROM bounds)) THEN COALESCE((SELECT MAX(ordinal) FROM orchestration_v2_turn_item_positions WHERE thread_id = ? AND ordinal BETWEEN (SELECT COALESCE(base,0) FROM bounds) AND (SELECT COALESCE(base,0) FROM bounds)+999999),(SELECT COALESCE(base,0) FROM bounds))+1 ELSE (SELECT COALESCE(base,0) FROM bounds) END) WHERE NOT EXISTS (SELECT ordinal FROM orchestration_v2_turn_item_positions\n    WHERE thread_id = ? AND turn_item_id = ?)",
+        "params": [
+          {
+            "bind": "runOrdinal"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "turnItemId"
+          },
+          {
+            "bind": "threadId"
           },
           {
             "bind": "threadId"

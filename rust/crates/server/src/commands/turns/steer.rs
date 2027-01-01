@@ -1,5 +1,5 @@
-//! Sending a message into the turn at work. The agents this server runs take
-//! no message meanwhile, so the turn is stopped and begins again with it.
+//! Sending a message into the turn at work. Claude reads it as it goes on; an
+//! agent that takes none meanwhile is stopped and begins again with it.
 
 use super::dispatch::{folder, is_same_model, model_switch, scope_of};
 use super::state::{self, is_at_work};
@@ -120,7 +120,7 @@ pub(super) fn way(
     })
 }
 
-/// Stops the turn of a run and begins it again with a message.
+/// Gives a message to the turn of a run, which may have to begin again for it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn into_run(
     connection: &Connection,
@@ -159,7 +159,7 @@ pub(super) fn into_run(
                 "Provider thread {known} has no active provider session for steering."
             ))
         })?;
-    if provider_thread["driver"] != DRIVER {
+    if !can_run(&provider_thread["driver"]) {
         return Err(Refusal::unported("steering this provider"));
     }
     if words.model["instanceId"] != run["providerInstanceId"] {
@@ -176,6 +176,52 @@ pub(super) fn into_run(
                 "No running provider turn found for active run {id}."
             ))
         })?;
+    let message = |run: &Value| {
+        json!({
+            // Whoever a client says it is, it speaks for its user.
+            "createdBy": "user",
+            "creationSource": words.source,
+            "id": words.message,
+            "threadId": call.thread,
+            "runId": id,
+            "nodeId": run["rootNodeId"],
+            "role": "user",
+            "text": words.text,
+            "attachments": [],
+            "streaming": false,
+            "createdAt": at,
+            "updatedAt": at,
+        })
+    };
+    if !forced && provider_thread["driver"] == providers::claude::DRIVER {
+        let message = message(run);
+        let item = super::dispatch::shown_message(run, &message, words.intent, None, at);
+        let waits = json!({
+            "providerTurnId": turn["id"], "status": "pending", "completedAt": null,
+        });
+        let about = about_run(run);
+        for (kind, payload) in [
+            ("message.updated", message),
+            ("turn-item.updated", with(&item, waits)),
+        ] {
+            plan.facts
+                .push(fact(kind, call.thread, about.clone(), payload, at));
+        }
+        let request = json!({
+            "type": "provider-turn.steer",
+            "providerSessionId": provider_thread["providerSessionId"],
+            "providerThreadId": provider_thread["id"],
+            "providerTurnId": turn["id"],
+            "messageId": words.message,
+            "modelSelection": words.model,
+            "steerFollowUpAfterRunOrdinal": run["ordinal"],
+        });
+        let turn = thread::text(&turn["id"]);
+        let name = format!("effect:{}:provider-turn.steer:{turn}", call.command);
+        plan.effects
+            .push(effect(call.command, call.thread, Some(name), request));
+        return Ok(());
+    }
     let attempt = state::get(connection, "run_attempts", &run["activeAttemptId"])?;
     let node = state::get(connection, "nodes", &run["rootNodeId"])?;
     let ordinal = connection
@@ -259,21 +305,7 @@ pub(super) fn into_run(
         }),
     );
     push("checkpoint-scope.created", &new, scope);
-    let message = json!({
-        // Whoever a client says it is, it speaks for its user.
-        "createdBy": "user",
-        "creationSource": words.source,
-        "id": words.message,
-        "threadId": call.thread,
-        "runId": id,
-        "nodeId": root,
-        "role": "user",
-        "text": words.text,
-        "attachments": [],
-        "streaming": false,
-        "createdAt": at,
-        "updatedAt": at,
-    });
+    let message = message(&again);
     let switch = model_switch(connection, call.thread, runs, words.model)?;
     let item = super::dispatch::shown_message(&again, &message, words.intent, switch, at);
     push("message.updated", &new, message);

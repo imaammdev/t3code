@@ -4,7 +4,7 @@ use super::*;
 use crate::shell::tests::State;
 
 /// Answers as an agent does. Asked to "wait", it asks whether it may first;
-/// asked to "crash", it ends.
+/// asked to "crash", it ends, and asked for a "question", it puts one.
 const AGENT: &str = r#"#!/bin/sh
 say() { printf '%s\n' "$1"; }
 update() { say '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":'"$1"'}}'; }
@@ -20,13 +20,17 @@ while read -r line; do
     *'"method":"session/prompt"'*)
       prompt=$id
       update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hello"}}'
+      kind=execute
+      case "$line" in *read*) kind=read ;; *edit*) kind=edit ;; esac
       case "$line" in
+        *question*)
+          say '{"jsonrpc":"2.0","id":900,"method":"elicitation/create","params":{"sessionId":"s","mode":"form","message":"Which?","requestedSchema":{"type":"object","properties":{"colour":{"type":"string","enum":["red","blue"]}}}}}' ;;
         *wait*)
-          say '{"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"t","kind":"execute","rawInput":{"command":"ls"}},"options":[{"optionId":"yes","kind":"allow_once","name":"Yes"}]}}' ;;
+          say '{"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"t","kind":"'"$kind"'","rawInput":{"command":"ls"}},"options":[{"optionId":"yes","kind":"allow_once","name":"Yes"}]}}' ;;
         *)
           say '{"jsonrpc":"2.0","id":'"$prompt"',"result":{"stopReason":"end_turn"}}' ;;
       esac ;;
-    *'"optionId":"yes"'*)
+    *'"optionId":"yes"'*|*'"action":"accept"'*)
       update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":" again"}}'
       say '{"jsonrpc":"2.0","id":'"$prompt"',"result":{"stopReason":"end_turn"}}' ;;
     *'"method":"session/cancel"'*)
@@ -34,6 +38,37 @@ while read -r line; do
   esac
 done
 "#;
+
+/// The same as Claude Code says it.
+const CLAUDE: &str = r#"#!/bin/sh
+say() { printf '%s\n' "$1"; }
+ask() { say '{"type":"control_request","request_id":"ask","request":{"subtype":"can_use_tool","tool_use_id":"t","tool_name":"'"$1"'","input":'"$2"'}}'; }
+over() { say '{"type":"result","subtype":"success","is_error":false,"result":"","session_id":"s","usage":{},"modelUsage":{}}'; }
+case "$1" in --version) echo "2.1.300 (Claude Code)"; exit ;; esac
+while read -r line; do
+  case "$line" in
+    *'"type":"control_request"'*)
+      id=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+      say '{"type":"control_response","response":{"subtype":"success","request_id":"'"$id"'","response":{}}}'
+      case "$line" in *'"subtype":"interrupt"'*) over ;; esac ;;
+    *'"type":"control_response"'*)
+      over ;;
+    *'"type":"user"'*question*)
+      ask AskUserQuestion '{"questions":[{"question":"Which?","header":"Colour","multiSelect":false,"options":[{"label":"red","description":"red"},{"label":"blue","description":"blue"}]}]}' ;;
+    *'"type":"user"'*read*) ask Read '{"file_path":"/a"}' ;;
+    *'"type":"user"'*edit*) ask Edit '{"file_path":"/a","old_string":"a","new_string":"b"}' ;;
+    *'"type":"user"'*wait*) ask Bash '{"command":"ls"}' ;;
+    *'"type":"user"'*) over ;;
+  esac
+done
+"#;
+
+fn chosen(driver: &str) -> Value {
+    match driver {
+        DRIVER => json!({ "instanceId": "devReplay", "model": "m" }),
+        _ => json!({ "instanceId": "claudeAgent", "model": "claude-haiku-4-5" }),
+    }
+}
 
 struct Scene {
     state: State,
@@ -43,6 +78,10 @@ struct Scene {
 
 impl Scene {
     fn new() -> Self {
+        Self::of(DRIVER)
+    }
+
+    fn of(driver: &str) -> Self {
         let state = State::new();
         let folder = state.directory.path().canonicalize().unwrap();
         // What only the replay agent's own name lets run.
@@ -52,7 +91,14 @@ impl Scene {
             "source": "local", "commandPath": "/bin/sh", "commandArgs": [script],
         });
         let replay = json!({ "driver": "acpRegistry", "config": config });
-        let settings = json!({ "providerInstances": { "devReplay": replay } });
+        let program = folder.join("claude");
+        std::fs::write(&program, CLAUDE).unwrap();
+        let can_run = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(&program, can_run).unwrap();
+        let config = json!({ "binaryPath": program, "homePath": folder.join("claude-home") });
+        let claude = json!({ "driver": providers::claude::DRIVER, "config": config });
+        let instances = json!({ "devReplay": replay, "claudeAgent": claude });
+        let settings = json!({ "providerInstances": instances });
         std::fs::write(folder.join("settings.json"), settings.to_string()).unwrap();
         let work = folder.join("work");
         std::fs::create_dir(&work).unwrap();
@@ -75,7 +121,7 @@ impl Scene {
             "creationSource": "web",
             "projectId": "p-turns",
             "title": "New thread",
-            "modelSelection": { "instanceId": "devReplay", "model": "m" },
+            "modelSelection": chosen(driver),
             "runtimeMode": "approval-required",
             "interactionMode": "default",
             "branch": null,
@@ -102,16 +148,21 @@ impl Scene {
     }
 
     fn say(&self, text: &str) {
+        self.tell(text, json!({ "type": "start_immediately" }), json!({}))
+            .unwrap();
+    }
+
+    fn tell(&self, text: &str, mode: Value, more: Value) -> Result<Value, Failure> {
         let message = json!({
             "createdBy": "user",
             "creationSource": "web",
             "messageId": format!("m-{text}"),
             "text": text,
             "attachments": [],
-            "dispatchMode": { "type": "start_immediately" },
+            "dispatchMode": mode,
             "deliveryIntent": "auto",
         });
-        self.send("message.dispatch", message).unwrap();
+        self.send("message.dispatch", with(&message, more))
     }
 
     fn rows(&self, table: &str) -> Vec<Value> {
@@ -228,4 +279,163 @@ async fn the_next_server_ends_what_the_last_left_at_work() {
     assert_eq!(scene.statuses(), ["interrupted"]);
     assert_eq!(scene.rows("runtime_requests")[0]["status"], "cancelled");
     assert_eq!(scene.rows("provider_sessions")[0]["status"], "stopped");
+}
+
+/// What a client may do because an agent is said to be able to. None where the
+/// ability only describes the agent, and no command stands behind it.
+async fn put_to_use(scene: &Scene, driver: &str, ability: &str) -> Option<Result<Value, Failure>> {
+    let run = || scene.rows("runs")[0]["id"].clone();
+    let asks = |text: &'static str| async move {
+        scene.say(text);
+        scene.until_asked().await
+    };
+    let about = json!({});
+    Some(match ability {
+        "sessions.supportsModelSwitchInSession" => {
+            let chosen = json!({ "modelSelection": chosen(driver) });
+            scene.send("thread.model-selection.set", chosen)
+        }
+        "sessions.supportsRuntimeModeSwitchInSession" => {
+            let mode = json!({ "runtimeMode": "full-access" });
+            scene.send("thread.runtime-mode.set", mode)
+        }
+        "sessions.supportsProviderSwitchingViaHandoff" => scene.send("provider.switch", about),
+        // The scene began with one.
+        "threads.canCreateEmptyThread" => Ok(Value::Null),
+        "threads.canForkThread"
+        | "threads.canForkFromTurn"
+        | "threads.canForkWhileSourceRunning"
+        | "context.supportsFullThreadHandoff" => scene.send("thread.fork", about),
+        "context.supportsDeltaHandoff" => scene.send("thread.merge_back", about),
+        "threads.canRollbackThread"
+        | "checkpointing.providerCanRollbackConversation"
+        | "checkpointing.providerRollbackReturnsSnapshot" => {
+            scene.send("checkpoint.rollback", about)
+        }
+        "turns.supportsInterrupt" => {
+            asks("wait").await;
+            scene.send("run.interrupt", json!({ "runId": run() }))
+        }
+        "turns.supportsNativeResume" => {
+            scene.say("first");
+            scene.until_over(&["completed"]).await;
+            let more = json!({ "manualContinuationOfRunId": run() });
+            scene.tell("on", json!({ "type": "start_immediately" }), more)
+        }
+        "turns.supportsActiveSteering" | "turns.activeSteeringDuringCompaction" => {
+            asks("wait").await;
+            let mode = json!({ "type": "steer_active", "targetRunId": run() });
+            scene.tell("more", mode, about)
+        }
+        "turns.supportsSteeringByInterruptRestart" => {
+            asks("wait").await;
+            let mode = json!({ "type": "restart_active", "targetRunId": run() });
+            scene.tell("more", mode, about)
+        }
+        "turns.supportsQueuedMessages" => {
+            asks("wait").await;
+            scene.tell("next", json!({ "type": "queue_after_active" }), about)
+        }
+        "approvals.supportsCommandApproval"
+        | "approvals.supportsFileReadApproval"
+        | "approvals.supportsFileChangeApproval" => {
+            let request = match ability {
+                "approvals.supportsFileReadApproval" => asks("wait to read").await,
+                "approvals.supportsFileChangeApproval" => asks("wait to edit").await,
+                _ => asks("wait").await,
+            };
+            let answer = json!({ "requestId": request, "decision": "accept" });
+            let answered = scene.send("runtime-request.respond", answer);
+            scene.until_over(&["completed"]).await;
+            answered
+        }
+        "planning.supportsStructuredQuestions" => {
+            let request = asks("question").await;
+            let id = scene
+                .rows("turn_items")
+                .iter()
+                .find_map(|item| item["questions"][0]["id"].as_str().map(str::to_owned));
+            let answers = json!({ id.unwrap(): "red" });
+            let answer = json!({ "requestId": request, "answers": answers });
+            let answered = scene.send("runtime-request.respond", answer);
+            scene.until_over(&["completed"]).await;
+            answered
+        }
+        "subagents.supportsSubagents" => scene.send("subagent.stop", about),
+        "context.canGenerateSummaries" => {
+            scene.tell("/compact", json!({ "type": "start_immediately" }), about)
+        }
+        "sessions.supportsMultipleProviderThreadsPerSession"
+        | "threads.canReadThreadSnapshot"
+        | "threads.exposesNativeThreadId"
+        | "turns.emitsTurnStarted"
+        | "turns.emitsTurnCompleted"
+        | "streaming.streamsAssistantText"
+        | "streaming.streamsReasoning"
+        | "streaming.streamsToolOutput"
+        | "streaming.emitsMessageCompleted"
+        | "tools.exposesToolItemIds"
+        | "tools.emitsToolStarted"
+        | "tools.emitsToolCompleted"
+        | "tools.emitsToolOutput"
+        | "tools.supportsMcpTools"
+        | "tools.supportsDynamicToolCallbacks"
+        | "tools.supportsBackgroundWait"
+        | "approvals.approvalsHaveNativeRequestIds"
+        | "approvals.approvalCallbacksAreLiveOnly"
+        | "approvals.approvalsCanOriginateFromSubagents"
+        | "planning.emitsPlanUpdated"
+        | "planning.emitsTodoList"
+        | "planning.emitsProposedPlan"
+        | "subagents.emitsSubagentLifecycle"
+        | "context.acceptsSystemContext"
+        | "context.acceptsDeveloperContext"
+        | "context.acceptsSyntheticUserContext"
+        | "context.canConsumeHandoffSummaries"
+        | "checkpointing.appCanCheckpointFilesystem"
+        | "checkpointing.providerCanReadConversationSnapshot"
+        | "checkpointing.supportsNestedCheckpointScopes" => return None,
+        other => panic!("say here what command {other} stands for, or that none does"),
+    })
+}
+
+/// Every ability an agent is said to have can be put to use, and every one it
+/// is not said to have here, though the original says so, is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn agents_are_said_to_do_only_what_can_be_asked_of_them() {
+    let claude = (
+        providers::claude::DRIVER,
+        &providers::claude::DATA["capabilities"],
+    );
+    for (driver, all) in [(DRIVER, &ledger::DATA.capabilities), claude] {
+        let scene = Scene::of(driver);
+        scene.work();
+        scene.say("first");
+        scene.until_over(&["completed"]).await;
+        let said = scene.rows("provider_sessions")[0]["capabilities"].clone();
+        for (part, names) in all.as_object().unwrap() {
+            for (name, can) in names.as_object().unwrap() {
+                let is_said = said[part][name] == true;
+                if *can != true && !is_said {
+                    continue;
+                }
+                let ability = format!("{part}.{name}");
+                let scene = Scene::of(driver);
+                scene.work();
+                let Some(answer) = put_to_use(&scene, driver, &ability).await else {
+                    continue;
+                };
+                match (is_said, answer) {
+                    (true, answer) => assert!(answer.is_ok(), "{driver} {ability}: {answer:?}"),
+                    (false, Err(Failure::Die(reason))) => {
+                        let reason = reason.to_string();
+                        let is_unported =
+                            reason.contains("not ported") || reason.contains("cannot do this yet");
+                        assert!(is_unported, "{driver} {ability}: {reason}");
+                    }
+                    (false, answer) => panic!("{driver} {ability} is withheld: {answer:?}"),
+                }
+            }
+        }
+    }
 }

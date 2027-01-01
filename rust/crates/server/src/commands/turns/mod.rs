@@ -6,6 +6,7 @@
 //! agent does as it happens.
 
 mod checkpoint;
+mod claude;
 pub(super) mod control;
 mod diff;
 pub(super) mod dispatch;
@@ -13,6 +14,7 @@ mod finish;
 mod handoff;
 mod ids;
 pub(super) mod ledger;
+mod opening;
 pub(super) mod prepare;
 pub(super) mod queue;
 mod recovery;
@@ -27,16 +29,19 @@ mod title;
 mod tools;
 mod worker;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use tokio::sync::{Notify, mpsc};
 
 use super::commit::{self, Effect, Plan};
 use super::*;
+use crate::providers;
 use ledger::Fact;
 
-/// The driver of the only agents this server runs.
+/// The driver of agents that speak the agent client protocol.
 const DRIVER: &str = "acpRegistry";
+/// The drivers of the agents this server runs.
+const DRIVERS: [&str; 2] = [DRIVER, providers::claude::DRIVER];
 const STOPPED_BY_USER: &str = "Stopped by user";
 
 /// The sessions that are open, and what the worker waits on.
@@ -44,6 +49,8 @@ pub(super) struct Turns {
     sessions: Mutex<HashMap<String, mpsc::UnboundedSender<session::Order>>>,
     /// Woken when there may be work in the outbox.
     pub(super) wake: Notify,
+    /// The conversations that an agent said it does not have.
+    lost: Mutex<HashSet<String>>,
     /// Work from before is not this server's to take up.
     since: String,
 }
@@ -52,6 +59,7 @@ impl Turns {
     pub(super) fn new() -> Self {
         Self {
             sessions: Mutex::default(),
+            lost: Mutex::default(),
             wake: Notify::new(),
             since: to_iso(now_millis()),
         }
@@ -61,6 +69,12 @@ impl Turns {
         &self,
     ) -> std::sync::MutexGuard<'_, HashMap<String, mpsc::UnboundedSender<session::Order>>> {
         self.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn lost(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.lost
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -123,12 +137,65 @@ fn about_run(run: &Value) -> Value {
 }
 
 /// The same, for what its provider does on one of its nodes.
-fn about_node(run: &Value, node: &Value) -> Value {
+fn about_node(driver: &str, run: &Value, node: &Value) -> Value {
     json!({
         "runId": run["id"],
         "nodeId": node,
-        "driver": DRIVER,
+        "driver": driver,
         "providerInstanceId": run["providerInstanceId"],
+    })
+}
+
+fn can_run(driver: &Value) -> bool {
+    DRIVERS.iter().any(|known| driver == known)
+}
+
+/// The driver of the agent that does a run's work.
+fn driver_of(connection: &Connection, run: &Value) -> Result<&'static str, Refusal> {
+    let place = state::find(connection, "provider_threads", &run["providerThreadId"])?;
+    let driver = place.map_or(Value::Null, |mut place| place["driver"].take());
+    let known = DRIVERS.into_iter().find(|known| driver == *known);
+    Ok(known.unwrap_or(DRIVER))
+}
+
+/// A node for something an agent does in a turn.
+fn node_of(run: &Value, turn: &str, id: &str, kind: &str, native: Value, at: &str) -> Value {
+    json!({
+        "id": id,
+        "threadId": run["threadId"],
+        "runId": run["id"],
+        "parentNodeId": run["rootNodeId"],
+        "rootNodeId": run["rootNodeId"],
+        "kind": kind,
+        "status": "running",
+        "countsForRun": false,
+        "providerThreadId": run["providerThreadId"],
+        "providerTurnId": turn,
+        "nativeItemRef": native,
+        "runtimeRequestId": null,
+        "checkpointScopeId": null,
+        "startedAt": at,
+        "completedAt": null,
+    })
+}
+
+/// What a thread shows of a node.
+fn item_of(run: &Value, turn: &str, id: &str, node: &Value, status: &str, at: &str) -> Value {
+    json!({
+        "id": id,
+        "threadId": run["threadId"],
+        "runId": run["id"],
+        "nodeId": node["id"],
+        "providerThreadId": run["providerThreadId"],
+        "providerTurnId": turn,
+        "nativeItemRef": node["nativeItemRef"],
+        "parentItemId": null,
+        "ordinal": 0,
+        "status": status,
+        "title": null,
+        "startedAt": node["startedAt"],
+        "completedAt": node["completedAt"],
+        "updatedAt": at,
     })
 }
 

@@ -11,9 +11,11 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use super::finish::{self, End};
+use super::opening::Opening;
 use super::state;
 use super::streaming::Filter;
 use super::*;
+use crate::providers::abilities;
 use crate::providers::agent::{Agent, AgentError, Incoming, launch_of};
 
 /// How long an agent told to stop its turn may take before it is ended.
@@ -22,7 +24,7 @@ const STOPPING: Duration = Duration::from_secs(10);
 const OPENING: Duration = Duration::from_secs(60);
 const TEXT_KINDS: [&str; 2] = ["assistant_message", "reasoning"];
 
-type Done = oneshot::Sender<Result<(), String>>;
+pub(super) type Done = oneshot::Sender<Result<(), String>>;
 
 /// What the worker asks of a session. It is answered once that is under way.
 pub enum Order {
@@ -39,6 +41,11 @@ pub enum Order {
         done: Done,
     },
     Respond {
+        request: Value,
+        done: Done,
+    },
+    /// A message for the turn at work, to an agent that can take one.
+    Steer {
         request: Value,
         done: Done,
     },
@@ -155,23 +162,13 @@ fn capabilities(agent: &Value, models: &Value) -> Value {
         "providerCanReadConversationSnapshot",
         can_load,
     );
-    capabilities
+    abilities::ported(&capabilities)
 }
 
 /// What goes along with a prompt, and what is written once it was sent.
 struct Told {
     context: String,
     later: Vec<Fact>,
-}
-
-/// What a run needs to start.
-struct Opening {
-    run: Value,
-    thread: Value,
-    provider_thread: Value,
-    scope: Value,
-    /// How many turns the conversation had.
-    turns: i64,
 }
 
 impl Session {
@@ -246,6 +243,9 @@ impl Session {
                 Next::Order(Some(Order::Respond { request, done })) => {
                     let _ = done.send(self.respond(&request));
                 }
+                Next::Order(Some(Order::Steer { done, .. })) => {
+                    let _ = done.send(Err("This agent takes no message meanwhile.".to_owned()));
+                }
                 Next::Agent(Some(Incoming::Ended(_)) | None) => {
                     let end =
                         End::failed("transport_error", "The agent ended before its turn did.");
@@ -281,40 +281,6 @@ impl Session {
         tokio::task::spawn_blocking(move || commands.end_session(&id))
             .await
             .unwrap_or_else(|panic| Err(panic.to_string()))
-    }
-
-    async fn open(&self, run: &str) -> Result<Option<Opening>, String> {
-        let run = run.to_owned();
-        self.commands
-            .record_aside(move |connection, _| {
-                let run = state::get(connection, "runs", &run.into())?;
-                if run["status"] != "starting" {
-                    return Ok((Plan::default(), None));
-                }
-                let thread_id = thread::text(&run["threadId"]);
-                let thread = thread::stored_thread(connection, thread_id)
-                    .map_err(|error| Refusal::of_thread(thread_id, error))?;
-                let provider_thread =
-                    state::get(connection, "provider_threads", &run["providerThreadId"])?;
-                let node = state::get(connection, "nodes", &run["rootNodeId"])?;
-                let scope =
-                    state::get(connection, "checkpoint_scopes", &node["checkpointScopeId"])?;
-                let turns = connection
-                    .prepare_cached(
-                        "SELECT COUNT(*) FROM orchestration_v2_projection_provider_turns
-                         WHERE provider_thread_id = ?1",
-                    )?
-                    .query_row([thread::text(&provider_thread["id"])], |row| row.get(0))?;
-                let opening = Opening {
-                    run,
-                    thread,
-                    provider_thread,
-                    scope,
-                    turns,
-                };
-                Ok((Plan::default(), Some(opening)))
-            })
-            .await
     }
 
     /// Starts the agent, if need be, and has it use the model of a run.
@@ -396,15 +362,9 @@ impl Session {
 
     /// `provider-turn.start`.
     async fn begin(&mut self, run: &str, is_last: bool) -> Result<(), String> {
-        let Some(opening) = self.open(run).await? else {
+        let Some(opening) = self.commands.opening(run).await? else {
             return Ok(());
         };
-        let commands = self.commands.clone();
-        let (scope, ordinal) = (opening.scope.clone(), opening.run["ordinal"].as_i64());
-        let kept = tokio::task::spawn_blocking(move || {
-            commands.keep_start(&scope, ordinal.unwrap_or_default());
-        });
-        kept.await.map_err(|panic| panic.to_string())?;
         let was_open = self.agent.is_some();
         let run = opening.run.clone();
         if let Err(message) = self.prepare(&opening).await {
@@ -415,25 +375,11 @@ impl Session {
             if !is_last && Path::new(thread::text(&opening.scope["cwd"])).is_dir() {
                 return Err(message);
             }
-            let thread = thread::text(&run["threadId"]).to_owned();
-            self.commands
-                .record_aside(move |connection, at| {
-                    let run_id = thread::text(&run["id"]);
-                    let plan = match finish::current(connection, run_id, &run["activeAttemptId"])? {
-                        Some(run) => finish::unopened(connection, &run, &message, at)?,
-                        None => Plan::default(),
-                    };
-                    Ok((plan, ()))
-                })
-                .await?;
-            let commands = self.commands.clone();
-            return tokio::task::spawn_blocking(move || commands.start_queued(&thread, false))
-                .await
-                .unwrap_or_else(|panic| Err(panic.to_string()));
+            return self.commands.give_up(run, message).await;
         }
         let native = format!("{}:turn:{}", self.native, opening.turns + 1);
         let id = ids::provider_turn(DRIVER, &ids::scoped(&self.instance, &native));
-        let text = self.message(&run).await?;
+        let text = self.commands.words_of(&run).await?;
         let opened = self.opened(&opening, &text, &id, &native).await?;
         let Some((run, besides)) = opened else {
             // It was interrupted meanwhile. An agent nothing was asked of is let go.
@@ -481,16 +427,6 @@ impl Session {
                 .await;
         }
         Ok(())
-    }
-
-    async fn message(&self, run: &Value) -> Result<String, String> {
-        let id = run["userMessageId"].clone();
-        self.commands
-            .record_aside(move |connection, _| {
-                let message = state::get(connection, "messages", &id)?;
-                Ok((Plan::default(), thread::text(&message["text"]).to_owned()))
-            })
-            .await
     }
 
     /// Says that the session is open and that the run is under way, unless it
@@ -563,7 +499,14 @@ impl Session {
                 push("run-attempt.updated", &about_run(&run), attempt.clone());
                 let node = state::get(connection, "nodes", &run["rootNodeId"])?;
                 push("node.updated", &about_run(&run), with(&node, running));
-                let told = handoff::of_run(connection, &run, &native, &text, at)?;
+                let told = handoff::of_run(
+                    connection,
+                    &run,
+                    &native,
+                    &text,
+                    at,
+                    &handoff::Conversation::Known,
+                )?;
                 let about_handoff = json!({
                     "runId": run["id"], "providerInstanceId": instance,
                 });
@@ -584,7 +527,7 @@ impl Session {
                 for handoff in told.delivered {
                     push("context-handoff.updated", &about_handoff, handoff);
                 }
-                let about = about_node(&run, &run["rootNodeId"]);
+                let about = about_node(DRIVER, &run, &run["rootNodeId"]);
                 let turn = json!({
                     "id": turn,
                     "providerThreadId": row["id"],
@@ -622,24 +565,10 @@ impl Session {
     /// Writes what happened in the turn, while its run is still at work.
     /// Whether it still was.
     async fn write(&self, facts: Vec<Fact>) -> bool {
-        let Some(turn) = self.turn.as_ref().filter(|_| !facts.is_empty()) else {
-            return true;
-        };
-        let run = thread::text(&turn.run["id"]).to_owned();
-        let attempt = turn.run["activeAttemptId"].clone();
-        let written = self.commands.record_aside(move |connection, _| {
-            let is_current = finish::current(connection, &run, &attempt)?.is_some();
-            let facts = if is_current { facts } else { Vec::new() };
-            let plan = Plan {
-                facts,
-                ..Plan::default()
-            };
-            Ok((plan, is_current))
-        });
-        written.await.unwrap_or_else(|reason| {
-            eprintln!("what an agent did was not saved: {reason}");
-            true
-        })
+        match &self.turn {
+            Some(turn) => self.commands.write_turn(&turn.run, facts).await,
+            None => true,
+        }
     }
 
     async fn tell(&mut self, facts: Vec<Fact>) {
@@ -689,22 +618,7 @@ impl Session {
             false => ledger::DATA.idle_minutes.other,
         };
         self.idle_by = Some(Instant::now() + Duration::from_secs(minutes * 60));
-        let end = End {
-            status: end.status,
-            failure: end.failure.clone(),
-        };
-        let run = thread::text(&turn.run["id"]).to_owned();
-        let attempt = turn.run["activeAttemptId"].clone();
-        let written = self.commands.record_aside(move |connection, at| {
-            let plan = match finish::current(connection, &run, &attempt)? {
-                Some(run) => finish::plan(connection, &run, &end, at)?,
-                None => finish::superseded(connection, &run, &attempt, &end, at)?,
-            };
-            Ok((plan, ()))
-        });
-        if let Err(reason) = written.await {
-            eprintln!("the end of a turn was not saved: {reason}");
-        }
+        self.commands.write_end(&turn.run, end.clone()).await;
         drop(over);
     }
 
@@ -876,7 +790,7 @@ impl Session {
             }),
         };
         let item = turn.item(&id("turn-item"), &node, "waiting", &at, fields);
-        let about = about_node(&turn.run, &node["id"]);
+        let about = about_node(DRIVER, &turn.run, &node["id"]);
         let mut facts = turn.close_text(&self.instance, &at);
         for (kind, payload) in [
             ("node.updated", node),
@@ -915,43 +829,13 @@ impl Turn {
     }
 
     fn node(&self, id: &str, kind: &str, native: Value, at: &str) -> Value {
-        json!({
-            "id": id,
-            "threadId": self.run["threadId"],
-            "runId": self.run["id"],
-            "parentNodeId": self.run["rootNodeId"],
-            "rootNodeId": self.run["rootNodeId"],
-            "kind": kind,
-            "status": "running",
-            "countsForRun": kind == "tool_call",
-            "providerThreadId": self.run["providerThreadId"],
-            "providerTurnId": self.id,
-            "nativeItemRef": native,
-            "runtimeRequestId": null,
-            "checkpointScopeId": null,
-            "startedAt": at,
-            "completedAt": null,
-        })
+        let mut node = node_of(&self.run, &self.id, id, kind, native, at);
+        node["countsForRun"] = (kind == "tool_call").into();
+        node
     }
 
     fn item(&self, id: &str, node: &Value, status: &str, at: &str, fields: Value) -> Value {
-        let item = json!({
-            "id": id,
-            "threadId": self.run["threadId"],
-            "runId": self.run["id"],
-            "nodeId": node["id"],
-            "providerThreadId": self.run["providerThreadId"],
-            "providerTurnId": self.id,
-            "nativeItemRef": node["nativeItemRef"],
-            "parentItemId": null,
-            "ordinal": 0,
-            "status": status,
-            "title": null,
-            "startedAt": node["startedAt"],
-            "completedAt": node["completedAt"],
-            "updatedAt": at,
-        });
-        with(&item, fields)
+        with(&item_of(&self.run, &self.id, id, node, status, at), fields)
     }
 
     fn follow(&mut self, instance: &str, session: &str, update: &Value, at: &str) -> Vec<Fact> {
@@ -1022,7 +906,7 @@ impl Turn {
         if is_done {
             node = with(&node, json!({ "status": status, "completedAt": at }));
         }
-        let about = about_node(&self.run, &node["id"]);
+        let about = about_node(DRIVER, &self.run, &node["id"]);
         let mut fields = json!({
             "type": text.kind, "text": text.text, "streaming": !is_done,
         });
@@ -1099,7 +983,7 @@ impl Turn {
                 .into_iter()
                 .all(same);
         if is_told {
-            let about = about_node(&self.run, &node["id"]);
+            let about = about_node(DRIVER, &self.run, &node["id"]);
             facts.push(self.fact("node.updated", &about, node, at));
             facts.push(self.fact("turn-item.updated", &about, item.clone(), at));
             tool.item = item;
@@ -1150,7 +1034,7 @@ impl Turn {
             false => ("running", Value::Null),
         };
         let node = with(&node, json!({ "status": status, "completedAt": ended }));
-        let about = about_node(&self.run, &node["id"]);
+        let about = about_node(DRIVER, &self.run, &node["id"]);
         let plan = json!({
             "id": id,
             "threadId": self.run["threadId"],
@@ -1181,7 +1065,7 @@ impl Turn {
 }
 
 /// A step with when it reached its state, or how long it took.
-fn timed(mut step: Value, before: Option<&Value>, at: &str) -> Value {
+pub(super) fn timed(mut step: Value, before: Option<&Value>, at: &str) -> Value {
     let before = before.filter(|before| before["text"] == step["text"]);
     let anchor = before.map(|before| &before["durationAnchorAt"]);
     if step["status"] != "completed" {
@@ -1204,8 +1088,9 @@ fn timed(mut step: Value, before: Option<&Value>, at: &str) -> Value {
             .and_then(Value::as_str)
             .and_then(crate::auth::from_iso)
         && let Some(now) = crate::auth::from_iso(at)
+        && now > since
     {
-        step["durationMs"] = (now - since).max(0).into();
+        step["durationMs"] = (now - since).into();
     }
     step
 }

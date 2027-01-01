@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use serde_json::{Map, Value, json};
 
 use super::agent::Launch;
+use super::claude::{self, Setup};
 use super::probe::{ProbeFailure, Probed};
 use crate::contract_data::js_trim;
 use crate::paths;
@@ -32,6 +33,7 @@ pub enum Kind {
     Off,
     /// The development agent, which runs here.
     Replay(Launch),
+    Claude(Setup),
     /// Switched on, but its adapter is not ported: nothing true can be said.
     NotPorted,
 }
@@ -47,6 +49,9 @@ impl Instance {
         }
         if !crate::settings::is_enabled(&self.config) {
             return Kind::Off;
+        }
+        if self.driver() == claude::DRIVER {
+            return Kind::Claude(Setup::of(&self.config));
         }
         let launch = (self.driver() == REGISTRY_DRIVER)
             .then(|| Launch::local(&self.config))
@@ -104,11 +109,28 @@ impl Instance {
             }
             let value = match key.as_str() {
                 "continuation" => json!({ "groupKey": self.group_key() }),
+                "setup" if self.has_own_program() => {
+                    let mut setup = value.clone();
+                    setup["canInstall"] = false.into();
+                    setup
+                }
                 _ => value.clone(),
             };
             dressed.insert(key.clone(), value);
         }
         dressed.into()
+    }
+
+    /// Whether it runs a program other than the one its vendor installs.
+    fn has_own_program(&self) -> bool {
+        let usual = match self.driver() {
+            "codex" => "codex",
+            claude::DRIVER => "claude",
+            _ => return false,
+        };
+        let program = self.config["config"]["binaryPath"].as_str();
+        let program = js_trim(program.unwrap_or_default());
+        !program.is_empty() && program != usual
     }
 
     /// Instances that share a login can continue each other's threads.
@@ -164,6 +186,13 @@ impl Instance {
             report["message"] = PROVIDERS["openCodeServerMessage"].clone();
         }
         report["models"] = self.with_custom(report["models"].as_array().expect("models"));
+        self.dress(&report)
+    }
+
+    /// What one that runs says beside what this check finds.
+    pub fn base(&self, now: &str) -> Value {
+        let mut report = PROVIDERS["off"][self.driver()].clone();
+        stamp(&mut report, now);
         self.dress(&report)
     }
 

@@ -237,6 +237,8 @@ export async function exportProviders(tools) {
       text
         .replaceAll("2000-01-01T00:00:00.000Z", "$now")
         .replaceAll(now, "$now")
+        // Taken a moment later than the rest, so it may be another millisecond.
+        .replace(/"checkedAt":"\d{4}-[^"]*"/g, '"checkedAt":"$now"')
         .replace(/"groupKey":"(codex|claude):home:[^"]*"/, '"groupKey":"$1:home:$home"'),
     );
   };

@@ -62,9 +62,9 @@ const DROPPED = new Set([
   "stream_version",
 ]);
 const isTime = (value) => value > 1.7e12 && value < 2e12;
-/** The thread a scene is about, and whether its turn is cut off while it streams: it then keeps
- *  as much text as had arrived. */
-export const now = { thread: "", cut: false };
+/** The thread a scene is about, the provider it asks, and whether its turn is cut off while it
+ *  streams: it then keeps as much text as had arrived. */
+export const now = { thread: "", cut: false, provider: REPLAY };
 export const masked = (value, key = "") => {
   if (Array.isArray(value)) return value.map((item) => masked(item, key));
   if (value !== null && typeof value === "object")
@@ -200,7 +200,7 @@ export const command = async (type, more = {}) => {
   });
   return answer;
 };
-export const selection = (model) => ({ instanceId: REPLAY, model });
+export const selection = (model) => ({ instanceId: now.provider, model });
 export const say = (message, model, more = {}) =>
   command("message.dispatch", {
     createdBy: "user",

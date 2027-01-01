@@ -4,10 +4,15 @@ use super::state::{self, is_at_work};
 use super::*;
 
 /// Why a run ended, if not because it was done.
+#[derive(Clone)]
 pub struct End {
     pub status: &'static str,
     /// What went wrong, for a run that failed.
     pub failure: Option<Value>,
+    /// What its agent still has to say of its turn.
+    pub turn: Value,
+    /// What its agent has to say of what went wrong besides.
+    pub item: Value,
 }
 
 impl End {
@@ -15,6 +20,8 @@ impl End {
         Self {
             status,
             failure: None,
+            turn: Value::Null,
+            item: Value::Null,
         }
     }
 
@@ -25,6 +32,8 @@ impl End {
         Self {
             status: "failed",
             failure: Some(failure),
+            turn: Value::Null,
+            item: Value::Null,
         }
     }
 }
@@ -69,7 +78,8 @@ pub fn superseded(
         &run,
         json!({ "activeAttemptId": attempt["id"], "rootNodeId": attempt["rootNodeId"] }),
     );
-    let (facts, _) = open_work(connection, &run, end, at)?;
+    let driver = driver_of(connection, &run)?;
+    let (facts, _) = open_work(connection, driver, &run, end, at)?;
     Ok(Plan {
         facts,
         ..Plan::default()
@@ -79,6 +89,7 @@ pub fn superseded(
 /// Ends what the attempt of a run left open, and the provider's turn with it.
 fn open_work(
     connection: &Connection,
+    driver: &str,
     run: &Value,
     end: &End,
     at: &str,
@@ -115,7 +126,7 @@ fn open_work(
         let Some(node) = nodes.iter().find(|node| node["id"] == request["nodeId"]) else {
             continue;
         };
-        let about = about_node(run, &node["id"]);
+        let about = about_node(driver, run, &node["id"]);
         let fields = json!({ "status": "cancelled", "resolvedAt": at });
         push(
             "runtime-request.updated",
@@ -136,7 +147,7 @@ fn open_work(
         if is_closed || node["kind"] == "todo_list" {
             continue;
         }
-        let about = about_node(run, &node["id"]);
+        let about = about_node(driver, run, &node["id"]);
         push(
             "node.updated",
             about.clone(),
@@ -154,7 +165,7 @@ fn open_work(
     for item in items.iter().filter(|item| {
         item["status"] == "running" && !nodes.iter().any(|node| node["id"] == item["nodeId"])
     }) {
-        let about = about_node(run, &item["nodeId"]);
+        let about = about_node(driver, run, &item["nodeId"]);
         if let Some(message) = state::find(connection, "messages", &item["messageId"])? {
             let fields = json!({ "streaming": false, "updatedAt": at });
             push("message.updated", about.clone(), with(&message, fields));
@@ -174,26 +185,69 @@ fn open_work(
                 "usageScope": "main_agent", "hasSubagents": false, "usageStatus": "unavailable",
             },
         });
-        let about = about_node(run, root);
-        push("provider-turn.updated", about, with(turn, fields));
+        let about = about_node(driver, run, root);
+        // How full the conversation is was told as it happened.
+        let turn = without(with(&with(turn, fields), end.turn.clone()), "tokenUsage");
+        push("provider-turn.updated", about, turn);
     }
     Ok((facts, turn))
 }
 
 /// Ends a run that is at work, from what its rows say is open.
 pub fn plan(connection: &Connection, run: &Value, end: &End, at: &str) -> Result<Plan, Refusal> {
-    let (mut facts, turn) = open_work(connection, run, end, at)?;
+    let driver = driver_of(connection, run)?;
+    let (mut facts, turn) = open_work(connection, driver, run, end, at)?;
     let (thread, root) = (thread::text(&run["threadId"]), &run["rootNodeId"]);
     let mut push = |kind, about, payload| facts.push(fact(kind, thread, about, payload, at));
     let provider_thread = state::get(connection, "provider_threads", &run["providerThreadId"])?;
     let attempt = state::get(connection, "run_attempts", &run["activeAttemptId"])?;
     if turn.is_some() {
-        let fields = json!({ "updatedAt": at });
+        let mut fields = json!({ "updatedAt": at });
+        if driver != DRIVER && end.status != "completed" {
+            fields["status"] = "idle".into();
+        }
         push(
             "provider-thread.updated",
-            about_node(run, root),
+            about_node(driver, run, root),
             with(&provider_thread, fields),
         );
+    }
+    let turn_id = match &turn {
+        Some(turn) => Some(turn["id"].clone()),
+        // Its agent could not begin, so the turn that failed is one in name only.
+        None if driver != DRIVER => {
+            let attempt = thread::text(&run["activeAttemptId"]);
+            Some(ids::provider_turn(driver, &format!("failed:{attempt}")).into())
+        }
+        None => None,
+    };
+    let failure = end
+        .failure
+        .as_ref()
+        .zip(turn_id.as_ref())
+        .map(|(failure, turn)| {
+            let native = format!("terminal-failure:{}", thread::text(turn));
+            let item = with(
+                &signal(run, "", at, json!({})),
+                json!({
+                    "id": ids::of_item("turn-item", driver, &native),
+                    "providerTurnId": turn,
+                    "status": "failed",
+                    "title": "Provider error",
+                    "type": "error",
+                    "failure": failure,
+                }),
+            );
+            with(&item, end.item.clone())
+        });
+    // The agent's own last word, or what is said once the attempt ended.
+    let (first, last) = match driver == DRIVER || turn.is_none() {
+        true => (None, failure),
+        false => (failure, None),
+    };
+    if let Some(item) = first {
+        let about = about_node(driver, run, &run["rootNodeId"]);
+        push("turn-item.updated", about, item);
     }
     let ended = json!({ "status": end.status, "completedAt": at });
     push(
@@ -208,19 +262,7 @@ pub fn plan(connection: &Connection, run: &Value, end: &End, at: &str) -> Result
         let result = interrupt_result(run, why.unwrap_or(STOPPED_BY_USER), at);
         push("turn-item.updated", about_run(run), result);
     }
-    if let (Some(failure), Some(turn)) = (&end.failure, &turn) {
-        let native = format!("terminal-failure:{}", thread::text(&turn["id"]));
-        let item = with(
-            &signal(run, "", at, json!({})),
-            json!({
-                "id": ids::of_item("turn-item", DRIVER, &native),
-                "providerTurnId": turn["id"],
-                "status": "failed",
-                "title": "Provider error",
-                "type": "error",
-                "failure": failure,
-            }),
-        );
+    if let Some(item) = last {
         push("turn-item.updated", about_run(run), item);
     }
     push("run.updated", about_run(run), with(run, ended.clone()));
@@ -230,7 +272,7 @@ pub fn plan(connection: &Connection, run: &Value, end: &End, at: &str) -> Result
         &provider_thread,
         json!({ "status": "idle", "updatedAt": at }),
     );
-    if turn.as_ref().is_some_and(|turn| turn["ordinal"] == 1) {
+    if driver == DRIVER && turn.as_ref().is_some_and(|turn| turn["ordinal"] == 1) {
         // Said only of a conversation that is gone on with.
         idle = without(without(idle, "pendingBackgroundTasks"), "goal");
     }
