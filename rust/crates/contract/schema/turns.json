@@ -1,0 +1,1302 @@
+{
+  "capabilities": {
+    "sessions": {
+      "supportsMultipleProviderThreadsPerSession": false,
+      "supportsModelSwitchInSession": false,
+      "supportsProviderSwitchingViaHandoff": true,
+      "supportsRuntimeModeSwitchInSession": false,
+      "pendingRequestsSurviveRestart": false
+    },
+    "threads": {
+      "canCreateEmptyThread": true,
+      "canReadThreadSnapshot": false,
+      "canRollbackThread": true,
+      "canForkThread": false,
+      "canForkFromTurn": false,
+      "canForkFromSubagentThread": false,
+      "exposesNativeThreadId": true
+    },
+    "turns": {
+      "exposesNativeTurnId": false,
+      "emitsTurnStarted": true,
+      "emitsTurnCompleted": true,
+      "supportsInterrupt": true,
+      "supportsNativeResume": false,
+      "supportsActiveSteering": false,
+      "supportsSteeringByInterruptRestart": true,
+      "supportsQueuedMessages": true,
+      "terminalStatusQuality": "strong"
+    },
+    "streaming": {
+      "streamsAssistantText": true,
+      "streamsReasoning": true,
+      "streamsToolOutput": true,
+      "streamsPlanText": false,
+      "emitsMessageCompleted": true
+    },
+    "tools": {
+      "exposesToolItemIds": true,
+      "emitsToolStarted": true,
+      "emitsToolCompleted": true,
+      "emitsToolOutput": true,
+      "supportsMcpTools": false,
+      "supportsDynamicToolCallbacks": false
+    },
+    "approvals": {
+      "supportsCommandApproval": true,
+      "supportsFileReadApproval": true,
+      "supportsFileChangeApproval": true,
+      "supportsApplyPatchApproval": false,
+      "approvalsHaveNativeRequestIds": false,
+      "approvalCallbacksAreLiveOnly": true,
+      "approvalsCanOriginateFromSubagents": false
+    },
+    "planning": {
+      "emitsPlanUpdated": true,
+      "emitsTodoList": true,
+      "emitsProposedPlan": false,
+      "supportsStructuredQuestions": true,
+      "planDeltasHaveItemIds": false
+    },
+    "subagents": {
+      "supportsSubagents": false,
+      "exposesSubagentThreadIds": false,
+      "emitsSubagentLifecycle": false,
+      "canWaitForSubagents": false,
+      "canCloseSubagents": false,
+      "canForkSubagentThread": false
+    },
+    "context": {
+      "acceptsSystemContext": false,
+      "acceptsDeveloperContext": false,
+      "acceptsSyntheticUserContext": true,
+      "canGenerateSummaries": true,
+      "canConsumeHandoffSummaries": true,
+      "supportsDeltaHandoff": true,
+      "supportsFullThreadHandoff": true,
+      "maxRecommendedHandoffChars": null
+    },
+    "checkpointing": {
+      "appCanCheckpointFilesystem": true,
+      "supportsNestedCheckpointScopes": true,
+      "providerCanRollbackConversation": false,
+      "providerRollbackReturnsSnapshot": true,
+      "providerCanReadConversationSnapshot": false
+    },
+    "identity": {
+      "nativeThreadIds": "strong",
+      "nativeTurnIds": "weak",
+      "nativeItemIds": "weak",
+      "nativeRequestIds": "weak"
+    },
+    "runtimePolicy": {
+      "enforcement": "client-boundary"
+    }
+  },
+  "lost": {
+    "sql": "\n          UPDATE orchestration_v2_effect_outbox\n          SET\n            status = 'cancelled',\n            lease_owner = NULL,\n            completed_at = ?,\n            updated_at = ?,\n            last_error = 'Cancelled because the server process ended before the effect completed.'\n          WHERE status IN ('pending', 'running')\n            AND effect_type IN (?,?,?,?,?,?,?)\n          RETURNING effect_id\n        ",
+    "params": [
+      {
+        "bind": "now"
+      },
+      {
+        "bind": "now"
+      },
+      {
+        "value": "provider-session.apply-model-selection"
+      },
+      {
+        "value": "provider-session.apply-thread-title"
+      },
+      {
+        "value": "provider-turn.start"
+      },
+      {
+        "value": "provider-turn.interrupt"
+      },
+      {
+        "value": "provider-turn.steer"
+      },
+      {
+        "value": "provider-turn.restart"
+      },
+      {
+        "value": "runtime-request.respond"
+      }
+    ]
+  },
+  "writes": {
+    "run.updated": [
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_runs (\n                run_id,\n                thread_id,\n                ordinal,\n                provider,\n                provider_instance_id,\n                provider_thread_id,\n                status,\n                requested_at,\n                completed_at,\n                payload_json\n              )\n              VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n              )\n              ON CONFLICT(run_id)\n              DO UPDATE SET\n                thread_id = excluded.thread_id,\n                ordinal = excluded.ordinal,\n                provider = excluded.provider,\n                provider_instance_id = excluded.provider_instance_id,\n                provider_thread_id = excluded.provider_thread_id,\n                status = excluded.status,\n                requested_at = excluded.requested_at,\n                completed_at = excluded.completed_at,\n                payload_json = \n      CASE\n        WHEN json_type(orchestration_v2_projection_runs.payload_json, '$.output') IS NOT NULL\n        THEN json_set(\n          \n      CASE\n        WHEN json_type(excluded.payload_json, ?) IS NULL\n          AND json_type(orchestration_v2_projection_runs.payload_json, ?) IS NOT NULL\n        THEN json_set(\n          \n      CASE\n        WHEN json_type(excluded.payload_json, ?) IS NULL\n          AND json_type(orchestration_v2_projection_runs.payload_json, ?) IS NOT NULL\n        THEN json_set(\n          \n      CASE\n        WHEN json_type(excluded.payload_json, ?) IS NULL\n          AND json_type(orchestration_v2_projection_runs.payload_json, ?) IS NOT NULL\n        THEN json_set(\n          excluded.payload_json,\n          ?,\n          orchestration_v2_projection_runs.payload_json -> ?\n        )\n        ELSE excluded.payload_json\n      END\n    ,\n          ?,\n          orchestration_v2_projection_runs.payload_json -> ?\n        )\n        ELSE \n      CASE\n        WHEN json_type(excluded.payload_json, ?) IS NULL\n          AND json_type(orchestration_v2_projection_runs.payload_json, ?) IS NOT NULL\n        THEN json_set(\n          excluded.payload_json,\n          ?,\n          orchestration_v2_projection_runs.payload_json -> ?\n        )\n        ELSE excluded.payload_json\n      END\n    \n      END\n    ,\n          ?,\n          orchestration_v2_projection_runs.payload_json -> ?\n        )\n        ELSE \n      CASE\n        WHEN json_type(excluded.payload_json, ?) IS NULL\n          AND json_type(orchestration_v2_projection_runs.payload_json, ?) IS NOT NULL\n        THEN json_set(\n          \n      CASE\n        WHEN json_type(excluded.payload_json, ?) IS NULL\n          AND json_type(orchestration_v2_projection_runs.payload_json, ?) IS NOT NULL\n        THEN json_set(\n          excluded.payload_json,\n          ?,\n          orchestration_v2_projection_runs.payload_json -> ?\n        )\n        ELSE excluded.payload_json\n      END\n    ,\n          ?,\n          orchestration_v2_projection_runs.payload_json -> ?\n        )\n        ELSE \n      CASE\n        WHEN json_type(excluded.payload_json, ?) IS NULL\n          AND json_type(orchestration_v2_projection_runs.payload_json, ?) IS NOT NULL\n        THEN json_set(\n          excluded.payload_json,\n          ?,\n          orchestration_v2_projection_runs.payload_json -> ?\n        )\n        ELSE excluded.payload_json\n      END\n    \n      END\n    \n      END\n    ,\n          '$.output',\n          json_extract(orchestration_v2_projection_runs.payload_json, '$.output')\n        )\n        ELSE \n      CASE\n        WHEN json_type(excluded.payload_json, ?) IS NULL\n          AND json_type(orchestration_v2_projection_runs.payload_json, ?) IS NOT NULL\n        THEN json_set(\n          \n      CASE\n        WHEN json_type(excluded.payload_json, ?) IS NULL\n          AND json_type(orchestration_v2_projection_runs.payload_json, ?) IS NOT NULL\n        THEN json_set(\n          \n      CASE\n        WHEN json_type(excluded.payload_json, ?) IS NULL\n          AND json_type(orchestration_v2_projection_runs.payload_json, ?) IS NOT NULL\n        THEN json_set(\n          excluded.payload_json,\n          ?,\n          orchestration_v2_projection_runs.payload_json -> ?\n        )\n        ELSE excluded.payload_json\n      END\n    ,\n          ?,\n          orchestration_v2_projection_runs.payload_json -> ?\n        )\n        ELSE \n      CASE\n        WHEN json_type(excluded.payload_json, ?) IS NULL\n          AND json_type(orchestration_v2_projection_runs.payload_json, ?) IS NOT NULL\n        THEN json_set(\n          excluded.payload_json,\n          ?,\n          orchestration_v2_projection_runs.payload_json -> ?\n        )\n        ELSE excluded.payload_json\n      END\n    \n      END\n    ,\n          ?,\n          orchestration_v2_projection_runs.payload_json -> ?\n        )\n        ELSE \n      CASE\n        WHEN json_type(excluded.payload_json, ?) IS NULL\n          AND json_type(orchestration_v2_projection_runs.payload_json, ?) IS NOT NULL\n        THEN json_set(\n          \n      CASE\n        WHEN json_type(excluded.payload_json, ?) IS NULL\n          AND json_type(orchestration_v2_projection_runs.payload_json, ?) IS NOT NULL\n        THEN json_set(\n          excluded.payload_json,\n          ?,\n          orchestration_v2_projection_runs.payload_json -> ?\n        )\n        ELSE excluded.payload_json\n      END\n    ,\n          ?,\n          orchestration_v2_projection_runs.payload_json -> ?\n        )\n        ELSE \n      CASE\n        WHEN json_type(excluded.payload_json, ?) IS NULL\n          AND json_type(orchestration_v2_projection_runs.payload_json, ?) IS NOT NULL\n        THEN json_set(\n          excluded.payload_json,\n          ?,\n          orchestration_v2_projection_runs.payload_json -> ?\n        )\n        ELSE excluded.payload_json\n      END\n    \n      END\n    \n      END\n    \n      END\n    \n            ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "ordinal"
+          },
+          {
+            "bind": "providerInstanceId"
+          },
+          {
+            "bind": "providerInstanceId"
+          },
+          {
+            "bind": "providerThreadId"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "requestedAt"
+          },
+          {
+            "bind": "completedAt"
+          },
+          {
+            "bind": "payload"
+          },
+          {
+            "value": "$.explicitQueue"
+          },
+          {
+            "value": "$.explicitQueue"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.explicitQueue"
+          },
+          {
+            "value": "$.explicitQueue"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.explicitQueue"
+          },
+          {
+            "value": "$.explicitQueue"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.explicitQueue"
+          },
+          {
+            "value": "$.explicitQueue"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.restartCancelledBackgroundWork"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          },
+          {
+            "value": "$.delegatedCompletion"
+          }
+        ]
+      },
+      {
+        "sql": "\n  UPDATE orchestration_v2_projection_threads\n  SET updated_at = ?\n  WHERE thread_id = ?\n",
+        "params": [
+          {
+            "bind": "occurredAt"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      }
+    ],
+    "run-attempt.updated": [
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_run_attempts (\n                attempt_id,\n                thread_id,\n                run_id,\n                attempt_ordinal,\n                root_node_id,\n                provider,\n                provider_instance_id,\n                provider_thread_id,\n                provider_turn_id,\n                status,\n                payload_json\n              )\n              VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n              )\n              ON CONFLICT(attempt_id)\n              DO UPDATE SET\n                thread_id = excluded.thread_id,\n                run_id = excluded.run_id,\n                attempt_ordinal = excluded.attempt_ordinal,\n                root_node_id = excluded.root_node_id,\n                provider = excluded.provider,\n                provider_instance_id = excluded.provider_instance_id,\n                provider_thread_id = excluded.provider_thread_id,\n                provider_turn_id = excluded.provider_turn_id,\n                status = excluded.status,\n                payload_json = excluded.payload_json\n            ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "runId"
+          },
+          {
+            "bind": "attemptOrdinal"
+          },
+          {
+            "bind": "rootNodeId"
+          },
+          {
+            "bind": "providerInstanceId"
+          },
+          {
+            "bind": "providerInstanceId"
+          },
+          {
+            "bind": "providerThreadId"
+          },
+          {
+            "bind": "providerTurnId"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "payload"
+          }
+        ]
+      },
+      {
+        "sql": "\n  UPDATE orchestration_v2_projection_threads\n  SET updated_at = ?\n  WHERE thread_id = ?\n",
+        "params": [
+          {
+            "bind": "occurredAt"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      }
+    ],
+    "node.updated": [
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_nodes (\n                node_id,\n                thread_id,\n                run_id,\n                parent_node_id,\n                root_node_id,\n                kind,\n                status,\n                started_at,\n                completed_at,\n                payload_json\n              )\n              SELECT\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n            \n                \n                ON CONFLICT(node_id) DO UPDATE SET\n                  status = excluded.status,\n                  provider_thread_id = NULL,\n                  provider_turn_id = NULL,\n                  started_at = excluded.started_at,\n                  completed_at = excluded.completed_at,\n                  payload_json = excluded.payload_json\n                WHERE thread_id IS excluded.thread_id\n                  AND run_id IS excluded.run_id\n                  AND parent_node_id IS excluded.parent_node_id\n                  AND root_node_id IS excluded.root_node_id\n                  AND kind IS excluded.kind\n                ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "runId"
+          },
+          {
+            "bind": "parentNodeId"
+          },
+          {
+            "bind": "rootNodeId"
+          },
+          {
+            "bind": "kind"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "startedAt"
+          },
+          {
+            "bind": "completedAt"
+          },
+          {
+            "bind": "payload"
+          }
+        ]
+      },
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_nodes (\n                node_id,\n                thread_id,\n                run_id,\n                parent_node_id,\n                root_node_id,\n                kind,\n                status,\n                started_at,\n                completed_at,\n                payload_json\n              )\n              SELECT\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n            \n                WHERE changes() = 0 AND NOT EXISTS (\n                  SELECT 1 FROM orchestration_v2_projection_nodes\n                  WHERE node_id = ? AND payload_json = ?\n                )\n                ON CONFLICT(node_id) DO UPDATE SET\n                  thread_id = excluded.thread_id,\n                  run_id = excluded.run_id,\n                  parent_node_id = excluded.parent_node_id,\n                  root_node_id = excluded.root_node_id,\n                  kind = excluded.kind,\n                  status = excluded.status,\n                  provider_thread_id = NULL,\n                  provider_turn_id = NULL,\n                  started_at = excluded.started_at,\n                  completed_at = excluded.completed_at,\n                  payload_json = excluded.payload_json\n                ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "runId"
+          },
+          {
+            "bind": "parentNodeId"
+          },
+          {
+            "bind": "rootNodeId"
+          },
+          {
+            "bind": "kind"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "startedAt"
+          },
+          {
+            "bind": "completedAt"
+          },
+          {
+            "bind": "payload"
+          },
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "payload"
+          }
+        ]
+      },
+      {
+        "sql": "\n  UPDATE orchestration_v2_projection_threads\n  SET updated_at = ?\n  WHERE thread_id = ?\n",
+        "params": [
+          {
+            "bind": "occurredAt"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      }
+    ],
+    "provider-session.attached": [
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_provider_sessions (\n                provider_session_id,\n                thread_id,\n                provider,\n                driver,\n                provider_instance_id,\n                status,\n                updated_at,\n                payload_json\n              )\n              VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n              )\n              ON CONFLICT(provider_session_id)\n              DO UPDATE SET\n                thread_id = excluded.thread_id,\n                provider = excluded.provider,\n                driver = excluded.driver,\n                provider_instance_id = excluded.provider_instance_id,\n                status = excluded.status,\n                updated_at = excluded.updated_at,\n                payload_json = excluded.payload_json\n            ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "providerInstanceId"
+          },
+          {
+            "bind": "driver"
+          },
+          {
+            "bind": "providerInstanceId"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "updatedAt"
+          },
+          {
+            "bind": "payload"
+          }
+        ]
+      },
+      {
+        "sql": "\n                INSERT OR IGNORE INTO orchestration_v2_projection_provider_session_bindings (\n                  provider_session_id,\n                  thread_id\n                )\n                VALUES (?, ?)\n              ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      }
+    ],
+    "provider-thread.updated": [
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_provider_threads (\n                provider_thread_id,\n                thread_id,\n                owner_node_id,\n                provider,\n                driver,\n                provider_instance_id,\n                provider_session_id,\n                status,\n                first_run_ordinal,\n                last_run_ordinal,\n                updated_at,\n                payload_json\n              )\n              VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n              )\n              ON CONFLICT(provider_thread_id)\n              DO UPDATE SET\n                thread_id = excluded.thread_id,\n                owner_node_id = excluded.owner_node_id,\n                provider = excluded.provider,\n                driver = excluded.driver,\n                provider_instance_id = excluded.provider_instance_id,\n                provider_session_id = excluded.provider_session_id,\n                status = excluded.status,\n                first_run_ordinal = excluded.first_run_ordinal,\n                last_run_ordinal = excluded.last_run_ordinal,\n                updated_at = excluded.updated_at,\n                payload_json = excluded.payload_json\n            ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "appThreadId"
+          },
+          {
+            "bind": "ownerNodeId"
+          },
+          {
+            "bind": "providerInstanceId"
+          },
+          {
+            "bind": "driver"
+          },
+          {
+            "bind": "providerInstanceId"
+          },
+          {
+            "bind": "providerSessionId"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "firstRunOrdinal"
+          },
+          {
+            "bind": "lastRunOrdinal"
+          },
+          {
+            "bind": "updatedAt"
+          },
+          {
+            "bind": "payload"
+          }
+        ]
+      },
+      {
+        "sql": "\n                  UPDATE orchestration_v2_projection_threads\n                  SET\n                    active_provider_thread_id = ?,\n                    updated_at = ?,\n                    payload_json = ?\n                  WHERE thread_id = ?\n                ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "updatedAt"
+          },
+          {
+            "bind": "threadPayload"
+          },
+          {
+            "bind": "appThreadId"
+          }
+        ]
+      },
+      {
+        "sql": "\n  UPDATE orchestration_v2_projection_threads\n  SET updated_at = ?\n  WHERE thread_id = ?\n",
+        "params": [
+          {
+            "bind": "occurredAt"
+          },
+          {
+            "bind": "appThreadId"
+          }
+        ]
+      }
+    ],
+    "provider-turn.updated": [
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_provider_turns (\n                provider_turn_id,\n                thread_id,\n                provider_thread_id,\n                node_id,\n                run_attempt_id,\n                ordinal,\n                status,\n                started_at,\n                completed_at,\n                payload_json\n              )\n              VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n              )\n              ON CONFLICT(provider_turn_id)\n              DO UPDATE SET\n                thread_id = excluded.thread_id,\n                provider_thread_id = excluded.provider_thread_id,\n                node_id = excluded.node_id,\n                run_attempt_id = excluded.run_attempt_id,\n                ordinal = excluded.ordinal,\n                status = excluded.status,\n                started_at = excluded.started_at,\n                completed_at = excluded.completed_at,\n                payload_json = excluded.payload_json\n            ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "providerThreadId"
+          },
+          {
+            "bind": "nodeId"
+          },
+          {
+            "bind": "runAttemptId"
+          },
+          {
+            "bind": "ordinal"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "startedAt"
+          },
+          {
+            "bind": "completedAt"
+          },
+          {
+            "bind": "payload"
+          }
+        ]
+      },
+      {
+        "sql": "\n  UPDATE orchestration_v2_projection_threads\n  SET updated_at = ?\n  WHERE thread_id = ?\n",
+        "params": [
+          {
+            "bind": "occurredAt"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      }
+    ],
+    "runtime-request.updated": [
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_runtime_requests (\n                runtime_request_id,\n                thread_id,\n                node_id,\n                provider_turn_id,\n                kind,\n                status,\n                created_at,\n                resolved_at,\n                payload_json\n              )\n              VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n              )\n              ON CONFLICT(runtime_request_id)\n              DO UPDATE SET\n                thread_id = excluded.thread_id,\n                node_id = excluded.node_id,\n                provider_turn_id = excluded.provider_turn_id,\n                kind = excluded.kind,\n                status = excluded.status,\n                created_at = excluded.created_at,\n                resolved_at = excluded.resolved_at,\n                payload_json = excluded.payload_json\n            ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "nodeId"
+          },
+          {
+            "bind": "providerTurnId"
+          },
+          {
+            "bind": "kind"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "createdAt"
+          },
+          {
+            "bind": "resolvedAt"
+          },
+          {
+            "bind": "payload"
+          }
+        ]
+      },
+      {
+        "sql": "\n  UPDATE orchestration_v2_projection_threads\n  SET updated_at = ?\n  WHERE thread_id = ?\n",
+        "params": [
+          {
+            "bind": "occurredAt"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      }
+    ],
+    "message.updated": [
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_messages (\n                message_id,\n                thread_id,\n                run_id,\n                node_id,\n                role,\n                streaming,\n                created_at,\n                updated_at,\n                payload_json,\n                search_text,\n                cjk_bigrams\n              )\n             VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n            ) \n              ON CONFLICT(message_id)\n              DO UPDATE SET\n                thread_id = excluded.thread_id,\n                run_id = excluded.run_id,\n                node_id = excluded.node_id,\n                role = excluded.role,\n                streaming = excluded.streaming,\n                created_at = excluded.created_at,\n                updated_at = excluded.updated_at,\n                payload_json = excluded.payload_json,\n                search_text = excluded.search_text,\n                cjk_bigrams = excluded.cjk_bigrams\n            ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "runId"
+          },
+          {
+            "bind": "nodeId"
+          },
+          {
+            "bind": "role"
+          },
+          {
+            "bind": "streaming"
+          },
+          {
+            "bind": "createdAt"
+          },
+          {
+            "bind": "updatedAt"
+          },
+          {
+            "bind": "payload"
+          },
+          {
+            "bind": "searchText"
+          },
+          {
+            "bind": "cjkPairs"
+          }
+        ]
+      },
+      {
+        "sql": "\n  UPDATE orchestration_v2_projection_threads\n  SET updated_at = ?\n  WHERE thread_id = ?\n",
+        "params": [
+          {
+            "bind": "occurredAt"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      }
+    ],
+    "plan.updated": [
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_plans (\n                plan_id,\n                thread_id,\n                run_id,\n                node_id,\n                kind,\n                status,\n                payload_json\n              )\n              VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n              )\n              ON CONFLICT(plan_id)\n              DO UPDATE SET\n                thread_id = excluded.thread_id,\n                run_id = excluded.run_id,\n                node_id = excluded.node_id,\n                kind = excluded.kind,\n                status = excluded.status,\n                payload_json = excluded.payload_json\n            ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "runId"
+          },
+          {
+            "bind": "nodeId"
+          },
+          {
+            "bind": "kind"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "payload"
+          }
+        ]
+      },
+      {
+        "sql": "\n  UPDATE orchestration_v2_projection_threads\n  SET updated_at = ?\n  WHERE thread_id = ?\n",
+        "params": [
+          {
+            "bind": "occurredAt"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      }
+    ],
+    "turn-item.updated": [
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_turn_items (\n                turn_item_id,\n                thread_id,\n                run_id,\n                node_id,\n                provider_thread_id,\n                provider_turn_id,\n                parent_item_id,\n                ordinal,\n                type,\n                status,\n                updated_at,\n                payload_json,\n                inline_work_output\n              )\n             VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n            )\n                  ON CONFLICT(turn_item_id) DO UPDATE SET\n                    \n                    updated_at = excluded.updated_at,\n                    payload_json = excluded.payload_json\n                  WHERE thread_id IS excluded.thread_id\n                    AND run_id IS excluded.run_id\n                    AND node_id IS excluded.node_id\n                    AND provider_thread_id IS excluded.provider_thread_id\n                    AND provider_turn_id IS excluded.provider_turn_id\n                    AND parent_item_id IS excluded.parent_item_id\n                    AND ordinal IS excluded.ordinal\n                    AND type IS excluded.type\n                    AND status IS excluded.status\n                    AND inline_work_output IS excluded.inline_work_output\n                  ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "runId"
+          },
+          {
+            "bind": "nodeId"
+          },
+          {
+            "bind": "providerThreadId"
+          },
+          {
+            "bind": "providerTurnId"
+          },
+          {
+            "bind": "parentItemId"
+          },
+          {
+            "bind": "ordinal"
+          },
+          {
+            "bind": "type"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "updatedAt"
+          },
+          {
+            "bind": "payload"
+          },
+          {
+            "bind": "inlineOutput"
+          }
+        ]
+      },
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_turn_items (\n                turn_item_id,\n                thread_id,\n                run_id,\n                node_id,\n                provider_thread_id,\n                provider_turn_id,\n                parent_item_id,\n                ordinal,\n                type,\n                status,\n                updated_at,\n                payload_json,\n                inline_work_output\n              )\n             SELECT \n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n             WHERE changes() = 0 \n              ON CONFLICT(turn_item_id)\n              DO UPDATE SET\n                thread_id = excluded.thread_id,\n                run_id = excluded.run_id,\n                node_id = excluded.node_id,\n                provider_thread_id = excluded.provider_thread_id,\n                provider_turn_id = excluded.provider_turn_id,\n                parent_item_id = excluded.parent_item_id,\n                ordinal = excluded.ordinal,\n                type = excluded.type,\n                status = excluded.status,\n                updated_at = excluded.updated_at,\n                payload_json = excluded.payload_json,\n                inline_work_output = excluded.inline_work_output\n            ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "runId"
+          },
+          {
+            "bind": "nodeId"
+          },
+          {
+            "bind": "providerThreadId"
+          },
+          {
+            "bind": "providerTurnId"
+          },
+          {
+            "bind": "parentItemId"
+          },
+          {
+            "bind": "ordinal"
+          },
+          {
+            "bind": "type"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "updatedAt"
+          },
+          {
+            "bind": "payload"
+          },
+          {
+            "bind": "inlineOutput"
+          }
+        ]
+      },
+      {
+        "sql": "\n  UPDATE orchestration_v2_projection_threads\n  SET updated_at = ?\n  WHERE thread_id = ?\n",
+        "params": [
+          {
+            "bind": "occurredAt"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      }
+    ],
+    "checkpoint-scope.created": [
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_checkpoint_scopes (\n                scope_id,\n                thread_id,\n                run_id,\n                node_id,\n                provider_thread_id,\n                kind,\n                ordinal_within_parent,\n                advances_app_run_count,\n                created_at,\n                payload_json\n              )\n              VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n              )\n              ON CONFLICT(scope_id)\n              DO UPDATE SET\n                thread_id = excluded.thread_id,\n                run_id = excluded.run_id,\n                node_id = excluded.node_id,\n                provider_thread_id = excluded.provider_thread_id,\n                kind = excluded.kind,\n                ordinal_within_parent = excluded.ordinal_within_parent,\n                advances_app_run_count = excluded.advances_app_run_count,\n                created_at = excluded.created_at,\n                payload_json = excluded.payload_json\n            ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "runId"
+          },
+          {
+            "bind": "nodeId"
+          },
+          {
+            "bind": "providerThreadId"
+          },
+          {
+            "bind": "kind"
+          },
+          {
+            "bind": "ordinalWithinParent"
+          },
+          {
+            "bind": "advancesAppRunCount"
+          },
+          {
+            "bind": "createdAt"
+          },
+          {
+            "bind": "payload"
+          }
+        ]
+      },
+      {
+        "sql": "\n  UPDATE orchestration_v2_projection_threads\n  SET updated_at = ?\n  WHERE thread_id = ?\n",
+        "params": [
+          {
+            "bind": "occurredAt"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      }
+    ],
+    "checkpoint.captured": [
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_checkpoints (\n                checkpoint_id,\n                thread_id,\n                scope_id,\n                run_id,\n                node_id,\n                ordinal_within_scope,\n                app_run_ordinal,\n                status,\n                captured_at,\n                payload_json\n              )\n              VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n              )\n              ON CONFLICT(checkpoint_id)\n              DO UPDATE SET\n                thread_id = excluded.thread_id,\n                scope_id = excluded.scope_id,\n                run_id = excluded.run_id,\n                node_id = excluded.node_id,\n                ordinal_within_scope = excluded.ordinal_within_scope,\n                app_run_ordinal = excluded.app_run_ordinal,\n                status = excluded.status,\n                captured_at = excluded.captured_at,\n                payload_json = excluded.payload_json\n            ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "scopeId"
+          },
+          {
+            "bind": "runId"
+          },
+          {
+            "bind": "nodeId"
+          },
+          {
+            "bind": "ordinalWithinScope"
+          },
+          {
+            "bind": "appRunOrdinal"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "capturedAt"
+          },
+          {
+            "bind": "payload"
+          }
+        ]
+      },
+      {
+        "sql": "\n  UPDATE orchestration_v2_projection_threads\n  SET updated_at = ?\n  WHERE thread_id = ?\n",
+        "params": [
+          {
+            "bind": "occurredAt"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      }
+    ],
+    "provider-session.updated": [
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_provider_sessions (\n                provider_session_id,\n                thread_id,\n                provider,\n                driver,\n                provider_instance_id,\n                status,\n                updated_at,\n                payload_json\n              )\n              VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n              )\n              ON CONFLICT(provider_session_id)\n              DO UPDATE SET\n                thread_id = excluded.thread_id,\n                provider = excluded.provider,\n                driver = excluded.driver,\n                provider_instance_id = excluded.provider_instance_id,\n                status = excluded.status,\n                updated_at = excluded.updated_at,\n                payload_json = excluded.payload_json\n            ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "providerInstanceId"
+          },
+          {
+            "bind": "driver"
+          },
+          {
+            "bind": "providerInstanceId"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "updatedAt"
+          },
+          {
+            "bind": "payload"
+          }
+        ]
+      }
+    ],
+    "provider-session.detached": [
+      {
+        "sql": "\n              DELETE FROM orchestration_v2_projection_provider_session_bindings\n              WHERE provider_session_id = ?\n                AND thread_id = ?\n            ",
+        "params": [
+          {
+            "bind": "providerSessionId"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      }
+    ]
+  },
+  "positions": {
+    "known": [
+      {
+        "sql": "WITH bounds AS (SELECT ? * 1000000 AS base) UPDATE orchestration_v2_turn_item_positions\n      SET ordinal = (COALESCE((SELECT MAX(ordinal) FROM orchestration_v2_turn_item_positions WHERE thread_id = ? AND ordinal BETWEEN (SELECT COALESCE(base,0) FROM bounds) AND (SELECT COALESCE(base,0) FROM bounds)+999999),(SELECT COALESCE(base,0) FROM bounds))+1)\n      WHERE thread_id = ? AND turn_item_id = ? AND ordinal NOT BETWEEN (SELECT base FROM bounds) AND (SELECT base+999999 FROM bounds)",
+        "params": [
+          {
+            "bind": "runOrdinal"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "turnItemId"
+          }
+        ]
+      },
+      {
+        "sql": "WITH bounds AS (SELECT ? * 1000000 AS base) INSERT INTO orchestration_v2_turn_item_positions(thread_id,turn_item_id,ordinal)\n    SELECT ?,?,(COALESCE((SELECT MAX(ordinal) FROM orchestration_v2_turn_item_positions WHERE thread_id = ? AND ordinal BETWEEN (SELECT COALESCE(base,0) FROM bounds) AND (SELECT COALESCE(base,0) FROM bounds)+999999),(SELECT COALESCE(base,0) FROM bounds))+1) WHERE NOT EXISTS (SELECT ordinal FROM orchestration_v2_turn_item_positions\n    WHERE thread_id = ? AND turn_item_id = ?)",
+        "params": [
+          {
+            "bind": "runOrdinal"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "turnItemId"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "turnItemId"
+          }
+        ]
+      },
+      {
+        "sql": "SELECT ordinal FROM orchestration_v2_turn_item_positions\n    WHERE thread_id = ? AND turn_item_id = ?",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "turnItemId"
+          }
+        ]
+      }
+    ],
+    "kept": [
+      {
+        "sql": "WITH bounds AS (SELECT ? * 1000000 AS base) INSERT INTO orchestration_v2_turn_item_positions(thread_id,turn_item_id,ordinal)\n    SELECT ?,?,(COALESCE((SELECT MAX(ordinal) FROM orchestration_v2_turn_item_positions WHERE thread_id = ? AND ordinal BETWEEN (SELECT COALESCE(base,0) FROM bounds) AND (SELECT COALESCE(base,0) FROM bounds)+999999),(SELECT COALESCE(base,0) FROM bounds))+1) WHERE NOT EXISTS (SELECT ordinal FROM orchestration_v2_turn_item_positions\n    WHERE thread_id = ? AND turn_item_id = ?)",
+        "params": [
+          {
+            "bind": "runOrdinal"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "turnItemId"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "turnItemId"
+          }
+        ]
+      },
+      {
+        "sql": "SELECT ordinal FROM orchestration_v2_turn_item_positions\n    WHERE thread_id = ? AND turn_item_id = ?",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "turnItemId"
+          }
+        ]
+      }
+    ],
+    "unassigned": [
+      {
+        "sql": "WITH bounds AS (SELECT (SELECT MAX(ordinal) FROM orchestration_v2_projection_runs\n    WHERE thread_id = ? AND status <> 'queued') * 1000000 AS base) INSERT INTO orchestration_v2_turn_item_positions(thread_id,turn_item_id,ordinal)\n    SELECT ?,?,(COALESCE((SELECT MAX(ordinal) FROM orchestration_v2_turn_item_positions WHERE thread_id = ? AND ordinal BETWEEN (SELECT COALESCE(base,0) FROM bounds) AND (SELECT COALESCE(base,0) FROM bounds)+999999),(SELECT COALESCE(base,0) FROM bounds))+1) WHERE NOT EXISTS (SELECT ordinal FROM orchestration_v2_turn_item_positions\n    WHERE thread_id = ? AND turn_item_id = ?)",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "turnItemId"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "turnItemId"
+          }
+        ]
+      },
+      {
+        "sql": "SELECT ordinal FROM orchestration_v2_turn_item_positions\n    WHERE thread_id = ? AND turn_item_id = ?",
+        "params": [
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "turnItemId"
+          }
+        ]
+      }
+    ]
+  },
+  "claims": {
+    "control": {
+      "sql": "\n            UPDATE orchestration_v2_effect_outbox\n            SET\n              status = 'running',\n              attempt_count = attempt_count + 1,\n              lease_owner = ?,\n              updated_at = ?,\n              last_error = NULL\n            -- Other threads' work goes ahead of deletion cleanup. Two indexed lookups, because\n            -- sorting by that priority would scan the entire backlog on every claim.\n            WHERE effect_id = COALESCE(\n              (SELECT candidate.effect_id \n            FROM orchestration_v2_effect_outbox AS candidate\n            WHERE \n        candidate.available_at <= ?\n        AND candidate.status = 'pending'\n        AND candidate.created_at >= ?\n        AND 1 = 1\n        AND candidate.effect_type IN (?,?,?,?,?,?,?)\n        AND NOT EXISTS (\n          SELECT 1\n          FROM orchestration_v2_effect_outbox AS active\n          WHERE active.thread_id = candidate.thread_id\n            AND active.status IN ('running', 'pending')\n            AND (\n              active.status = 'running'\n              OR (\n                active.status = 'pending'\n                AND active.rowid < candidate.rowid\n                AND 1 = 1\n              )\n            )\n            AND (\n              (\n                candidate.effect_type = 'thread-title.generate'\n                AND active.effect_type = 'thread-title.generate'\n              )\n              OR\n              (\n                candidate.effect_type != 'thread-title.generate'\n                AND active.effect_type != 'thread-title.generate'\n              )\n            )\n            -- A conversation-only rewind touches no files, and a capture that commits after it\n            -- finds its run rolled back and discards itself.\n            AND NOT (\n              candidate.effect_type = 'provider-thread.rollback'\n              AND COALESCE(json_extract(candidate.payload_json, '$.restoreFiles'), 1) = 0\n              AND active.effect_type = 'checkpoint.capture'\n            )\n            -- A provider can hold a steer for minutes (Cursor while subagents run); Stop must\n            -- not wait for it. A steer the interrupt overtakes is requeued as unread.\n            AND NOT (\n              candidate.effect_type = 'provider-turn.interrupt'\n              AND active.effect_type = 'provider-turn.steer'\n            )\n        )\n      \n              AND 1 = 1\n           AND candidate.deleted_thread_cleanup = 0 ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id LIMIT 1),\n              NULL\n            )\n            RETURNING *\n          ",
+      "params": [
+        {
+          "bind": "worker"
+        },
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "since"
+        },
+        {
+          "value": "provider-turn.interrupt"
+        },
+        {
+          "value": "runtime-request.respond"
+        },
+        {
+          "value": "provider-session.detach"
+        },
+        {
+          "value": "provider-session.apply-model-selection"
+        },
+        {
+          "value": "provider-session.apply-thread-title"
+        },
+        {
+          "value": "delegated-tasks.stop"
+        },
+        {
+          "value": "provider-thread.rollback"
+        }
+      ]
+    },
+    "turns": {
+      "sql": "\n            UPDATE orchestration_v2_effect_outbox\n            SET\n              status = 'running',\n              attempt_count = attempt_count + 1,\n              lease_owner = ?,\n              updated_at = ?,\n              last_error = NULL\n            -- Other threads' work goes ahead of deletion cleanup. Two indexed lookups, because\n            -- sorting by that priority would scan the entire backlog on every claim.\n            WHERE effect_id = COALESCE(\n              (SELECT candidate.effect_id \n            FROM orchestration_v2_effect_outbox AS candidate\n            WHERE \n        candidate.available_at <= ?\n        AND candidate.status = 'pending'\n        AND candidate.created_at >= ?\n        AND 1 = 1\n        AND candidate.effect_type IN (?,?,?,?)\n        AND NOT EXISTS (\n          SELECT 1\n          FROM orchestration_v2_effect_outbox AS active\n          WHERE active.thread_id = candidate.thread_id\n            AND active.status IN ('running', 'pending')\n            AND (\n              active.status = 'running'\n              OR (\n                active.status = 'pending'\n                AND active.rowid < candidate.rowid\n                AND 1 = 1\n              )\n            )\n            AND (\n              (\n                candidate.effect_type = 'thread-title.generate'\n                AND active.effect_type = 'thread-title.generate'\n              )\n              OR\n              (\n                candidate.effect_type != 'thread-title.generate'\n                AND active.effect_type != 'thread-title.generate'\n              )\n            )\n            -- A conversation-only rewind touches no files, and a capture that commits after it\n            -- finds its run rolled back and discards itself.\n            AND NOT (\n              candidate.effect_type = 'provider-thread.rollback'\n              AND COALESCE(json_extract(candidate.payload_json, '$.restoreFiles'), 1) = 0\n              AND active.effect_type = 'checkpoint.capture'\n            )\n            -- A provider can hold a steer for minutes (Cursor while subagents run); Stop must\n            -- not wait for it. A steer the interrupt overtakes is requeued as unread.\n            AND NOT (\n              candidate.effect_type = 'provider-turn.interrupt'\n              AND active.effect_type = 'provider-turn.steer'\n            )\n        )\n      \n              AND 1 = 1\n           AND candidate.deleted_thread_cleanup = 0 ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id LIMIT 1),\n              NULL\n            )\n            RETURNING *\n          ",
+      "params": [
+        {
+          "bind": "worker"
+        },
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "since"
+        },
+        {
+          "value": "provider-turn.start"
+        },
+        {
+          "value": "provider-turn.restart"
+        },
+        {
+          "value": "provider-turn.steer"
+        },
+        {
+          "value": "provider-runtime.continue"
+        }
+      ]
+    },
+    "titles": {
+      "sql": "\n            UPDATE orchestration_v2_effect_outbox\n            SET\n              status = 'running',\n              attempt_count = attempt_count + 1,\n              lease_owner = ?,\n              updated_at = ?,\n              last_error = NULL\n            -- Other threads' work goes ahead of deletion cleanup. Two indexed lookups, because\n            -- sorting by that priority would scan the entire backlog on every claim.\n            WHERE effect_id = COALESCE(\n              (SELECT candidate.effect_id \n            FROM orchestration_v2_effect_outbox AS candidate\n            WHERE \n        candidate.available_at <= ?\n        AND candidate.status = 'pending'\n        AND candidate.created_at >= ?\n        AND 1 = 1\n        AND candidate.effect_type IN (?)\n        AND NOT EXISTS (\n          SELECT 1\n          FROM orchestration_v2_effect_outbox AS active\n          WHERE active.thread_id = candidate.thread_id\n            AND active.status IN ('running', 'pending')\n            AND (\n              active.status = 'running'\n              OR (\n                active.status = 'pending'\n                AND active.rowid < candidate.rowid\n                AND 1 = 1\n              )\n            )\n            AND (\n              (\n                candidate.effect_type = 'thread-title.generate'\n                AND active.effect_type = 'thread-title.generate'\n              )\n              OR\n              (\n                candidate.effect_type != 'thread-title.generate'\n                AND active.effect_type != 'thread-title.generate'\n              )\n            )\n            -- A conversation-only rewind touches no files, and a capture that commits after it\n            -- finds its run rolled back and discards itself.\n            AND NOT (\n              candidate.effect_type = 'provider-thread.rollback'\n              AND COALESCE(json_extract(candidate.payload_json, '$.restoreFiles'), 1) = 0\n              AND active.effect_type = 'checkpoint.capture'\n            )\n            -- A provider can hold a steer for minutes (Cursor while subagents run); Stop must\n            -- not wait for it. A steer the interrupt overtakes is requeued as unread.\n            AND NOT (\n              candidate.effect_type = 'provider-turn.interrupt'\n              AND active.effect_type = 'provider-turn.steer'\n            )\n        )\n      \n              AND 1 = 1\n           AND candidate.deleted_thread_cleanup = 0 ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id LIMIT 1),\n              NULL\n            )\n            RETURNING *\n          ",
+      "params": [
+        {
+          "bind": "worker"
+        },
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "now"
+        },
+        {
+          "bind": "since"
+        },
+        {
+          "value": "thread-title.generate"
+        }
+      ]
+    }
+  },
+  "nexts": {
+    "control": {
+      "sql": "\n            SELECT candidate.available_at, candidate.updated_at\n            FROM orchestration_v2_effect_outbox AS candidate\n            WHERE \n        1 = 1\n        AND candidate.status = 'pending'\n        AND candidate.created_at >= ?\n        AND 1 = 1\n        AND candidate.effect_type IN (?,?,?,?,?,?,?)\n        AND NOT EXISTS (\n          SELECT 1\n          FROM orchestration_v2_effect_outbox AS active\n          WHERE active.thread_id = candidate.thread_id\n            AND active.status IN ('running', 'pending')\n            AND (\n              active.status = 'running'\n              OR (\n                active.status = 'pending'\n                AND active.rowid < candidate.rowid\n                AND 1 = 1\n              )\n            )\n            AND (\n              (\n                candidate.effect_type = 'thread-title.generate'\n                AND active.effect_type = 'thread-title.generate'\n              )\n              OR\n              (\n                candidate.effect_type != 'thread-title.generate'\n                AND active.effect_type != 'thread-title.generate'\n              )\n            )\n            -- A conversation-only rewind touches no files, and a capture that commits after it\n            -- finds its run rolled back and discards itself.\n            AND NOT (\n              candidate.effect_type = 'provider-thread.rollback'\n              AND COALESCE(json_extract(candidate.payload_json, '$.restoreFiles'), 1) = 0\n              AND active.effect_type = 'checkpoint.capture'\n            )\n            -- A provider can hold a steer for minutes (Cursor while subagents run); Stop must\n            -- not wait for it. A steer the interrupt overtakes is requeued as unread.\n            AND NOT (\n              candidate.effect_type = 'provider-turn.interrupt'\n              AND active.effect_type = 'provider-turn.steer'\n            )\n        )\n      \n            ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id\n            LIMIT 1\n          ",
+      "params": [
+        {
+          "bind": "since"
+        },
+        {
+          "value": "provider-turn.interrupt"
+        },
+        {
+          "value": "runtime-request.respond"
+        },
+        {
+          "value": "provider-session.detach"
+        },
+        {
+          "value": "provider-session.apply-model-selection"
+        },
+        {
+          "value": "provider-session.apply-thread-title"
+        },
+        {
+          "value": "delegated-tasks.stop"
+        },
+        {
+          "value": "provider-thread.rollback"
+        }
+      ]
+    },
+    "turns": {
+      "sql": "\n            SELECT candidate.available_at, candidate.updated_at\n            FROM orchestration_v2_effect_outbox AS candidate\n            WHERE \n        1 = 1\n        AND candidate.status = 'pending'\n        AND candidate.created_at >= ?\n        AND 1 = 1\n        AND candidate.effect_type IN (?,?,?,?)\n        AND NOT EXISTS (\n          SELECT 1\n          FROM orchestration_v2_effect_outbox AS active\n          WHERE active.thread_id = candidate.thread_id\n            AND active.status IN ('running', 'pending')\n            AND (\n              active.status = 'running'\n              OR (\n                active.status = 'pending'\n                AND active.rowid < candidate.rowid\n                AND 1 = 1\n              )\n            )\n            AND (\n              (\n                candidate.effect_type = 'thread-title.generate'\n                AND active.effect_type = 'thread-title.generate'\n              )\n              OR\n              (\n                candidate.effect_type != 'thread-title.generate'\n                AND active.effect_type != 'thread-title.generate'\n              )\n            )\n            -- A conversation-only rewind touches no files, and a capture that commits after it\n            -- finds its run rolled back and discards itself.\n            AND NOT (\n              candidate.effect_type = 'provider-thread.rollback'\n              AND COALESCE(json_extract(candidate.payload_json, '$.restoreFiles'), 1) = 0\n              AND active.effect_type = 'checkpoint.capture'\n            )\n            -- A provider can hold a steer for minutes (Cursor while subagents run); Stop must\n            -- not wait for it. A steer the interrupt overtakes is requeued as unread.\n            AND NOT (\n              candidate.effect_type = 'provider-turn.interrupt'\n              AND active.effect_type = 'provider-turn.steer'\n            )\n        )\n      \n            ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id\n            LIMIT 1\n          ",
+      "params": [
+        {
+          "bind": "since"
+        },
+        {
+          "value": "provider-turn.start"
+        },
+        {
+          "value": "provider-turn.restart"
+        },
+        {
+          "value": "provider-turn.steer"
+        },
+        {
+          "value": "provider-runtime.continue"
+        }
+      ]
+    },
+    "titles": {
+      "sql": "\n            SELECT candidate.available_at, candidate.updated_at\n            FROM orchestration_v2_effect_outbox AS candidate\n            WHERE \n        1 = 1\n        AND candidate.status = 'pending'\n        AND candidate.created_at >= ?\n        AND 1 = 1\n        AND candidate.effect_type IN (?)\n        AND NOT EXISTS (\n          SELECT 1\n          FROM orchestration_v2_effect_outbox AS active\n          WHERE active.thread_id = candidate.thread_id\n            AND active.status IN ('running', 'pending')\n            AND (\n              active.status = 'running'\n              OR (\n                active.status = 'pending'\n                AND active.rowid < candidate.rowid\n                AND 1 = 1\n              )\n            )\n            AND (\n              (\n                candidate.effect_type = 'thread-title.generate'\n                AND active.effect_type = 'thread-title.generate'\n              )\n              OR\n              (\n                candidate.effect_type != 'thread-title.generate'\n                AND active.effect_type != 'thread-title.generate'\n              )\n            )\n            -- A conversation-only rewind touches no files, and a capture that commits after it\n            -- finds its run rolled back and discards itself.\n            AND NOT (\n              candidate.effect_type = 'provider-thread.rollback'\n              AND COALESCE(json_extract(candidate.payload_json, '$.restoreFiles'), 1) = 0\n              AND active.effect_type = 'checkpoint.capture'\n            )\n            -- A provider can hold a steer for minutes (Cursor while subagents run); Stop must\n            -- not wait for it. A steer the interrupt overtakes is requeued as unread.\n            AND NOT (\n              candidate.effect_type = 'provider-turn.interrupt'\n              AND active.effect_type = 'provider-turn.steer'\n            )\n        )\n      \n            ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id\n            LIMIT 1\n          ",
+      "params": [
+        {
+          "bind": "since"
+        },
+        {
+          "value": "thread-title.generate"
+        }
+      ]
+    }
+  },
+  "maxInputLength": 120000
+}

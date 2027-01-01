@@ -5,7 +5,8 @@
 //!   server issue-session --state-dir <home>/userdata [--ttl-seconds 3600] [--label <text>]
 //!
 //! `--dev-origin <origin>` names the web dev server's origin, and turns on the
-//! reusable sign-in token in `T3CODE_DEV_AUTH_TOKEN`.
+//! reusable sign-in token in `T3CODE_DEV_AUTH_TOKEN`. With it, `--node <program>`
+//! and `--replay-agent <script>` set up the free provider that replays turns.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -26,6 +27,7 @@ use server::keybindings::KeybindingsStore;
 use server::lifecycle::Lifecycle;
 use server::live::Hub;
 use server::ownership::Ownership;
+use server::providers;
 use server::rpc::Services;
 use server::settings::SettingsStore;
 use server::shell::ShellStore;
@@ -61,6 +63,21 @@ fn issue_session(config: &AuthConfig) -> Result<(), Box<dyn std::error::Error>> 
     })?;
     println!("{}", issued.token);
     Ok(())
+}
+
+/// Sets up the free development agent when `--replay-agent <script>` and
+/// `--node <program>` say where it is. Only a development server has it.
+fn seed_replay(settings: &SettingsStore) {
+    let (Some(script), Some(node)) = (flag("--replay-agent"), flag("--node")) else {
+        return;
+    };
+    let (script, node) = (PathBuf::from(script), PathBuf::from(node));
+    if !script.exists() {
+        return;
+    }
+    if let Err(error) = providers::seed_replay(settings, &node, &script) {
+        eprintln!("the replay agent is unavailable: {}", error.message());
+    }
 }
 
 /// Where a browser finds this server.
@@ -141,6 +158,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let owner = Arc::new(Ownership::of(&config.state_dir));
     let settings = Arc::new(SettingsStore::open(&config.state_dir, owner.clone())?);
     let keybindings = Arc::new(KeybindingsStore::new(&config.state_dir, owner.clone()));
+    if config.dev_origin.is_some() {
+        seed_replay(&settings);
+    }
     let environment = Arc::new(Environment::new(
         config.state_dir.clone(),
         config.environment_id.clone(),
@@ -187,10 +207,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Before a client is served, so that every cursor belongs to this run's log.
     if let Err(reason) = commands.open() {
         eprintln!("serving without saving changes: {reason}");
+    } else if let Err(reason) = commands.recover() {
+        eprintln!("ending the turns of the last server: {reason}");
     }
     tokio::spawn(follow_settings);
     tokio::spawn(follow_keybindings);
+    tokio::spawn(environment.providers.clone().run());
     tokio::spawn(commands.clone().clean_up_forever());
+    tokio::spawn(commands.clone().run_turns_forever());
     tokio::spawn(auth.clone().prune_forever());
     match auth.startup_credential() {
         Ok(credential) => println!("  pairingUrl: {}", pairing_url(&config, &credential)),

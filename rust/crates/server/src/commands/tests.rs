@@ -143,10 +143,10 @@ fn a_deleted_thread_cannot_be_visited() {
 fn what_is_not_ported_writes_nothing() {
     let state = State::new();
     let commands = state.commands();
-    let stop = json!({ "type": "thread.stop", "commandId": "c1", "threadId": "parent" });
+    let stop = json!({ "type": "thread.fork", "commandId": "c1", "threadId": "parent" });
     assert_eq!(
         defect(commands.dispatch(&stop)),
-        "\"thread.stop is not ported to the Rust server yet.\""
+        "\"thread.fork is not ported to the Rust server yet.\""
     );
     for (key, value) in [("searchQuery", "cafe\u{301}"), ("visitedAt", "2026-03-01")] {
         let mut odd = visit("c1", "parent");

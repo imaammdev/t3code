@@ -4,6 +4,7 @@
 
 /** The work the Rust server carries out. A new title is only told to a running provider. */
 const PORTED_EFFECTS = [
+  "checkpoint.capture",
   "provider-session.apply-thread-title",
   "scheduled-tasks.cleanup",
   "terminal.cleanup",

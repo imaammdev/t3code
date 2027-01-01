@@ -13,8 +13,10 @@ import { exportCleanup } from "./export-cleanup.mjs";
 import { exportCommands, PORTED_COMMANDS } from "./export-commands.mjs";
 import { exportGit } from "./export-git.mjs";
 import { exportLive } from "./export-live.mjs";
+import { exportProviders } from "./export-providers.mjs";
 import { exportSettings } from "./export-settings.mjs";
 import { exportThread } from "./export-thread.mjs";
+import { exportTurns } from "./export-turns.mjs";
 
 const [repoRoot, outFile, rustFile] = process.argv.slice(2);
 if (!repoRoot || !outFile) {
@@ -307,6 +309,7 @@ async function stateTables(statements) {
     "auth_sessions",
     "auth_pairing_links",
     "auth_connect_devices",
+    "pending_settle_scripts",
   ])
     named.add(name);
   const rows = await Effect.runPromise(
@@ -383,14 +386,25 @@ async function exportCalls({ write, sourceOf, privateList }) {
     payloads[tag] = methods[tag].payload.schema;
   }
   const commands = methods["orchestration.dispatchCommand"].payload.schema.anyOf;
+  const shared = definitions("orchestration.dispatchCommand");
+  // A definition within itself is left open: it holds documents only the server reads.
+  const inlined = (value, known, within = []) => {
+    if (Array.isArray(value)) return value.map((item) => inlined(item, known, within));
+    if (value === null || typeof value !== "object") return value;
+    const name = /^#\/(?:\$defs|definitions)\/(.+)$/.exec(value.$ref ?? "")?.[1];
+    if (name === undefined)
+      return Object.fromEntries(
+        Object.entries(value).map(([key, item]) => [key, inlined(item, known, within)]),
+      );
+    return within.includes(name) ? {} : inlined(known[name], known, [...within, name]);
+  };
   const mutations = methods["projects.mutate"].payload.schema.anyOf;
   for (const schema of [...commands, ...mutations]) {
     const type = schema.properties.type.enum[0];
     if (!PORTED_COMMANDS.includes(type)) continue;
     // Only the server sets this, and the Rust server refuses a command with it.
     delete schema.properties.initialMessage;
-    if (JSON.stringify(schema).includes("$ref")) throw new Error(`${type} names a definition`);
-    payloads[type] = schema;
+    payloads[type] = inlined(schema, shared);
   }
   // Letters that differ only by case or accent share a group, as `localeCompare` ranks them.
   const base = new Intl.Collator("en", { sensitivity: "base" });
@@ -735,8 +749,11 @@ if (rustFile) {
   const cleanupStatements = await exportCleanup({ effect, load, sourceOf, sqlLayerOver, write });
   const authStatements = await exportAuth({ effect, load, sourceOf, sqlLayerOver, write });
   const threadStatements = await exportThread({ effect, load, sourceOf, sqlLayerOver, write });
+  const turnStatements = await exportTurns({ effect, load, sqlLayerOver, write });
   await exportGit({ load, sourceOf, write });
   exportLive({ sourceOf, write });
+  const fromServer = (name) => import(NodeURL.pathToFileURL(requireFromServer.resolve(name)).href);
+  await exportProviders({ effect, fromServer, load, privateList, sourceOf, write });
   await exportSettings({ effect, load, sourceOf, write });
   NodeFS.writeFileSync(
     NodePath.join(directory, "state-tables.sql"),
@@ -748,6 +765,7 @@ if (rustFile) {
         ...commandStatements,
         ...cleanupStatements,
         ...authStatements,
+        ...turnStatements,
       })),
     ].join(""),
   );

@@ -66,7 +66,7 @@ static DATA: LazyLock<Data> =
 static ATTACHMENT_ID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&DATA.attachments.id_pattern).expect("contract data"));
 
-const MAX_ATTEMPTS: i64 = 5;
+pub(super) const MAX_ATTEMPTS: i64 = 5;
 const MAX_RETRY_DELAY: EpochMillis = 30_000;
 /// How long after starting, and after each pass, content left behind by an
 /// interrupted or older purge is looked for.
@@ -75,7 +75,7 @@ const SWEEP_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// How long to wait when the outbox could not be read or written.
 const AFTER_FAILURE: EpochMillis = 30_000;
 
-fn worker() -> Value {
+pub(super) fn worker() -> Value {
     format!("orchestration-v2:{}", std::process::id()).into()
 }
 
@@ -160,7 +160,7 @@ fn with_extracted_text(path: &Path) -> Vec<PathBuf> {
 impl Commands {
     /// Uses the state database if this server owns it. The lock is let go after
     /// each use, so a long purge holds no command up for long.
-    fn owned<T>(
+    pub(super) fn owned<T>(
         &self,
         work: impl FnOnce(&mut Connection) -> Result<T, rusqlite::Error>,
     ) -> Result<Option<T>, rusqlite::Error> {
@@ -173,7 +173,7 @@ impl Commands {
             .transpose()
     }
 
-    fn with_owned<T>(
+    pub(super) fn with_owned<T>(
         &self,
         work: impl FnOnce(&mut Connection) -> Result<T, rusqlite::Error>,
     ) -> Result<T, String> {
@@ -251,6 +251,7 @@ impl Commands {
                 }
                 Ok(())
             }
+            "checkpoint.capture" => self.checkpoint(thread, request),
             "thread-content.purge" => self.purge(Some(thread)).map(|_| ()),
             kind => Err(format!("The Rust server cannot do {kind}.")),
         }
@@ -278,6 +279,8 @@ impl Commands {
                 Err(error) => Err(error.to_string()),
             };
             self.settle(effect, &worker, done)?;
+            // Work of the same thread waits for this to be done.
+            self.turns.wake.notify_one();
         }
         let next = self.with_owned(|connection| run(connection, &DATA.outbox.next, &[]))?;
         Ok(next
@@ -285,7 +288,7 @@ impl Commands {
             .and_then(|row| crate::auth::from_iso(thread::text(&row["available_at"]))))
     }
 
-    fn settle(
+    pub(super) fn settle(
         &self,
         effect: &Object,
         worker: &Value,

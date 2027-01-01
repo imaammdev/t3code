@@ -26,6 +26,10 @@ pub const KEYBINDING_RULES_JSON: &str = include_str!("../schema/keybinding-rules
 
 /// The commands a keybinding may name, and the rules a server starts with.
 pub const KEYBINDINGS_JSON: &str = include_str!("../schema/keybindings.json");
+/// The provider drivers, what each reports while it is off, and the timings of a check.
+pub const PROVIDERS_JSON: &str = include_str!("../schema/providers.json");
+/// Provider instances with the original's own answers, for tests.
+pub const PROVIDER_CASES_JSON: &str = include_str!("../schema/provider-cases.json");
 /// Digests, shell field order and shortening rules, and T3 tool names, for the
 /// streams a client opens first.
 pub const STARTUP_JSON: &str = include_str!("../schema/startup.json");
@@ -71,6 +75,11 @@ pub const GIT_JSON: &str = include_str!("../schema/git.json");
 /// Remotes with the repository the original makes of each, for tests.
 pub const GIT_CASES_JSON: &str = include_str!("../schema/git-cases.json");
 /// Limits of looking through a project's folder.
+/// What running a turn takes: the SQL that keeps each event, the places of a
+/// thread's items, the outbox lanes and what an ACP session can do.
+pub const TURNS_JSON: &str = include_str!("../schema/turns.json");
+/// Texts as a search reads them, with what the original answers.
+pub const TURN_CASES_JSON: &str = include_str!("../schema/turn-cases.json");
 pub const WORKSPACE_JSON: &str = include_str!("../schema/workspace.json");
 
 #[cfg(test)]

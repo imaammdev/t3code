@@ -168,13 +168,39 @@ impl Event {
         kind: &str,
         id: &str,
         at: (&Value, &Value),
+        fields: Value,
+        payload: &Value,
+    ) -> Result<Option<Self>, ReadError> {
+        Self::about(sequence, kind, id, at, fields, payload, false)
+    }
+
+    /// One that just happened. Unlike one read from the log, it is sent as it
+    /// was written: without what a reader fills in.
+    pub fn live(
+        sequence: i64,
+        kind: &str,
+        id: &str,
+        at: (&Value, &Value),
+        fields: Value,
+        payload: &Value,
+    ) -> Result<Option<Self>, ReadError> {
+        Self::about(sequence, kind, id, at, fields, payload, true)
+    }
+
+    fn about(
+        sequence: i64,
+        kind: &str,
+        id: &str,
+        at: (&Value, &Value),
         mut fields: Value,
         payload: &Value,
+        as_written: bool,
     ) -> Result<Option<Self>, ReadError> {
         let Some(root) = record_of(kind) else {
             return Ok(None);
         };
         let unread = |reason: String| ReadError::Document(format!("event {sequence}: {reason}"));
+        let written = payload;
         let payload = thread::read_record(root, payload).map_err(unread)?;
         let subject = Subject::Thread(ShellEffect::of(kind, &payload));
         fields["id"] = at.0.clone();
@@ -187,10 +213,15 @@ impl Event {
                 event.insert(key.clone(), value.clone());
             }
         }
-        event.insert(
-            "payload".into(),
-            thread::event_payload(kind, root, payload).map_err(unread)?,
-        );
+        let filled = |field: &String| as_written && written.get(field).is_none();
+        let filled: Vec<String> = (payload.as_object().into_iter())
+            .flat_map(|fields| fields.keys().filter(|field| filled(field)).cloned())
+            .collect();
+        let mut payload = thread::event_payload(kind, root, payload).map_err(unread)?;
+        if let Some(fields) = payload.as_object_mut() {
+            fields.retain(|field, _| !filled.contains(field));
+        }
+        event.insert("payload".into(), payload);
         Ok(Some(Self {
             sequence,
             id: id.to_owned(),

@@ -1,6 +1,7 @@
 // A signed-in client as the apps make one (packages/client-runtime), for the client-*.mjs harnesses
 // beside this file: node client-<name>.mjs <repo> <base-url>, with REFERENCE_TOKEN set.
 
+import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
@@ -59,10 +60,26 @@ const noCache = {
   saveVcsRefs: () => Effect.void,
   removeVcsRefs: () => Effect.void,
   clearVcsRefs: () => Effect.void,
+  loadThread: () => Effect.succeed(Option.none()),
+  saveThread: () => Effect.void,
+  saveThreadIfNewer: () => Effect.succeed(false),
+  removeThread: () => Effect.void,
+};
+
+/** What a client needs besides to follow threads and to send to them. */
+export const threads = async () => {
+  const Threads = await source("state/environmentThreads.ts");
+  const Snapshots = await source("state/boundedThreadSnapshotHttp.ts");
+  const SecureRandom = await effect("crypto/SecureRandom");
+  const random = Layer.effect(
+    SecureRandom.SecureRandom,
+    Effect.succeed(SecureRandom.make((size) => NodeCrypto.randomBytes(size))),
+  );
+  return Layer.mergeAll(Threads.layer, random).pipe(Layer.provideMerge(Snapshots.layer));
 };
 
 /** One signed-in client: a real session under a supervisor that never has to reconnect. */
-export const open = async (token, subscription) => {
+export const open = async (token, subscription, more = Layer.empty) => {
   const supervised = Layer.effect(
     Registry.EnvironmentRegistry,
     Effect.gen(function* () {
@@ -109,7 +126,7 @@ export const open = async (token, subscription) => {
       };
     }),
   );
-  const layer = Layer.mergeAll(Servers.layer(subscription), VcsStatuses.layer).pipe(
+  const layer = Layer.mergeAll(Servers.layer(subscription), VcsStatuses.layer, more).pipe(
     Layer.provideMerge(supervised),
     Layer.provideMerge(RpcSession.layer(subscription)),
     Layer.provideMerge(Layer.succeed(Persistence.EnvironmentCacheStore, noCache)),

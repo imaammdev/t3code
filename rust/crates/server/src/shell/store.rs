@@ -39,13 +39,13 @@ impl From<rusqlite::Error> for ReadError {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct Query {
     pub sql: String,
     pub params: Vec<Param>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Param {
     /// Filled in by name when the query runs.

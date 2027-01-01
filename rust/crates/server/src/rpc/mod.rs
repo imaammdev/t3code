@@ -30,6 +30,7 @@ use crate::environment::Environment;
 use crate::lifecycle::Lifecycle;
 use crate::live::Hub;
 use crate::project_file;
+use crate::providers;
 use crate::settings::{self, SettingsClient, scopes};
 use crate::shell::{self, ShellStore};
 use crate::thread;
@@ -378,6 +379,7 @@ fn ported(services: Services) -> Methods {
     let for_upserts = environment.clone();
     let for_removals = environment.clone();
     let for_stream = environment.clone();
+    let for_refresh = environment.clone();
     let for_files = environment.clone();
     let for_traces = environment.clone();
     let statuses_told = statuses.clone();
@@ -443,6 +445,13 @@ fn ported(services: Services) -> Methods {
                 let changed = changed.map_err(|error| Failure::Fail(error.to_wire()))?;
                 Ok(config_stream::keybindings_answer(&changed, &sent))
             })
+        })
+        .unary("server.refreshProviders", move |_caller, call| {
+            let providers = for_refresh.providers.clone();
+            async move {
+                let input = decoded("server.refreshProviders", &call.payload)?;
+                Ok(providers::refreshed(&providers, &input))
+            }
         })
         .stream("subscribeServerConfig", move |caller, call| {
             config_stream::subscribe(for_stream.clone(), caller.settings_client, call.payload)
@@ -685,6 +694,7 @@ mod tests {
                 "server.updateSettings",
                 "server.upsertKeybinding",
                 "server.removeKeybinding",
+                "server.refreshProviders",
                 "subscribeServerConfig",
                 "orchestration.subscribeShell",
                 "orchestration.subscribeThread",

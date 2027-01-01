@@ -42,6 +42,7 @@ const DECODED_PAYLOADS = [
   "server.upsertKeybinding",
   "server.removeKeybinding",
   "projects.mutate",
+  "server.refreshProviders",
   "filesystem.browse",
   "filesystem.getMetadata",
   "git.runStackedAction",

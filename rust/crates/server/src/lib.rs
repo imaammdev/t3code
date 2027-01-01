@@ -18,6 +18,7 @@ pub mod ownership;
 pub mod paths;
 pub mod presence;
 pub mod project_file;
+pub mod providers;
 pub mod rpc;
 pub mod settings;
 pub mod shell;

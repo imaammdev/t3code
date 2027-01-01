@@ -15,6 +15,7 @@ use crate::auth::http::AuthDescriptor;
 use crate::auth::{now_millis, to_iso};
 use crate::commands::managed::ScratchRoot;
 use crate::keybindings::KeybindingsStore;
+use crate::providers::Registry;
 use crate::settings::{Settings, SettingsClient, SettingsStore};
 use crate::ws::{MAX_ACK_WINDOW, ORCHESTRATION_PROTOCOL_VERSION};
 
@@ -39,6 +40,7 @@ pub struct Environment {
     scratch: ScratchRoot,
     pub settings: Arc<SettingsStore>,
     pub keybindings: Arc<KeybindingsStore>,
+    pub providers: Arc<Registry>,
 }
 
 impl Environment {
@@ -54,10 +56,11 @@ impl Environment {
         Self {
             scratch: ScratchRoot::of(&state_dir),
             state_dir,
-            cwd,
             environment_id,
             machine_label,
             auth,
+            providers: Arc::new(Registry::new(cwd.clone(), settings.clone())),
+            cwd,
             settings,
             keybindings,
         }
@@ -115,6 +118,7 @@ impl Environment {
                 "connectionProbe": true,
                 "accessTokenRenewal": true,
                 "sessionKeyPairing": true,
+                "threadStop": true,
                 "wsAckWindow": MAX_ACK_WINDOW,
             }),
         );
@@ -145,8 +149,8 @@ impl Environment {
         );
         config.insert("keybindings".into(), keybindings.rules.clone().into());
         config.insert("issues".into(), keybindings.issues.clone().into());
-        // No provider adapter is ported, and nothing can open an editor yet.
-        config.insert("providers".into(), json!([]));
+        config.insert("providers".into(), (*self.providers.get()).clone().into());
+        // Nothing can open an editor yet.
         config.insert("availableEditors".into(), json!([]));
         config.insert(
             "observability".into(),
@@ -281,9 +285,11 @@ mod tests {
             dev_token: None,
         };
         let owner = Arc::new(Ownership::of(state_dir));
+        let settings = Arc::new(SettingsStore::open(state_dir, owner.clone()).unwrap());
         Environment {
             scratch: ScratchRoot::of(state_dir),
-            settings: Arc::new(SettingsStore::open(state_dir, owner.clone()).unwrap()),
+            providers: Arc::new(Registry::new("/work/project".into(), settings.clone())),
+            settings,
             keybindings: Arc::new(KeybindingsStore::new(state_dir, owner)),
             state_dir: state_dir.to_owned(),
             cwd: "/work/project".into(),
@@ -307,6 +313,7 @@ mod tests {
                 "connectionProbe": true,
                 "accessTokenRenewal": true,
                 "sessionKeyPairing": true,
+                "threadStop": true,
                 "wsAckWindow": 4,
             })
         );

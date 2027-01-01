@@ -718,7 +718,7 @@ fn delete_threads(connection: &Connection, mutation: &Mutation) -> Result<Events
             aggregate: "thread",
             at: &at,
         };
-        events.extend(commit::write_plan(connection, &receipt, &plan)?.0);
+        events.extend(commit::write_plan(connection, &receipt, plan)?.0);
     }
     Ok(events)
 }

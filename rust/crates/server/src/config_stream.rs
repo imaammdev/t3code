@@ -11,10 +11,13 @@ use std::sync::{Arc, LazyLock};
 use futures::stream::{self, Stream};
 use serde_json::{Map, Value, json};
 use tokio::sync::broadcast::{Receiver, error::RecvError};
+use tokio::sync::watch;
+use tokio::time::sleep;
 use wire_rpc::StreamItem;
 
 use crate::environment::Environment;
 use crate::keybindings::{Keybindings, overrides_only};
+use crate::providers::{Reports, limit, wire};
 use crate::settings::{Settings, SettingsClient, difference, sparse};
 
 struct Digests {
@@ -72,6 +75,9 @@ struct Subscription {
     payload: Value,
     settings: Receiver<Settings>,
     keybindings: Receiver<Arc<Keybindings>>,
+    providers: watch::Receiver<Reports>,
+    /// The provider list as this client has it by now.
+    held: Vec<Value>,
     /// The whole configuration as this client has it by now.
     config: Value,
     owed: VecDeque<Value>,
@@ -85,7 +91,10 @@ pub fn subscribe(
     // Listening starts first, so that no change falls between it and the snapshot.
     let settings = environment.settings.subscribe();
     let keybindings = environment.keybindings.subscribe();
-    let config = environment.config(client);
+    let mut providers = environment.providers.subscribe();
+    let mut config = environment.config(client);
+    let held = wire::shown(&providers.borrow_and_update(), &payload);
+    config["providers"] = held.clone().into();
     let owed = opening_items(config.clone(), &payload, environment.state_dir()).into();
     let subscription = Subscription {
         environment,
@@ -93,6 +102,8 @@ pub fn subscribe(
         payload,
         settings,
         keybindings,
+        providers,
+        held,
         config,
         owed,
     };
@@ -104,8 +115,17 @@ pub fn subscribe(
 
 impl Subscription {
     async fn next(&mut self) -> Option<Value> {
+        loop {
+            if let Some(item) = self.wait().await? {
+                return Some(item);
+            }
+        }
+    }
+
+    /// The next change, or nothing when it is none for this client.
+    async fn wait(&mut self) -> Option<Option<Value>> {
         if let Some(item) = self.owed.pop_front() {
-            return Some(item);
+            return Some(Some(item));
         }
         let omits_keybindings = self.payload["omitKeybindings"] == true;
         tokio::select! {
@@ -119,7 +139,7 @@ impl Subscription {
                     }
                     Err(RecvError::Closed) => return None,
                 };
-                Some(self.keybindings_changed(&keybindings))
+                Some(Some(self.keybindings_changed(&keybindings)))
             }
             changed = self.settings.recv() => {
                 let settings = match changed {
@@ -130,9 +150,23 @@ impl Subscription {
                     }
                     Err(RecvError::Closed) => return None,
                 };
-                Some(self.settings_changed(&settings))
+                Some(Some(self.settings_changed(&settings)))
+            }
+            changed = settled(&mut self.providers) => {
+                changed.ok()?;
+                Some(self.providers_changed())
             }
         }
+    }
+
+    fn providers_changed(&mut self) -> Option<Value> {
+        let next = wire::shown(&self.providers.borrow_and_update(), &self.payload);
+        let (news, held) = wire::change(&self.held, &next, &self.payload);
+        if held {
+            self.config["providers"] = next.clone().into();
+            self.held = next;
+        }
+        news
     }
 
     fn keybindings_changed(&mut self, keybindings: &Keybindings) -> Value {
@@ -167,6 +201,21 @@ impl Subscription {
                 "type": "settingsUpdated",
                 "payload": { "settings": next },
             }),
+        }
+    }
+}
+
+/// Waits for a change that no other follows at once: a check gives several.
+async fn settled(providers: &mut watch::Receiver<Reports>) -> Result<(), watch::error::RecvError> {
+    providers.changed().await?;
+    // Left unseen until it is read, so a change is not lost with this future.
+    providers.mark_changed();
+    let mut later = providers.clone();
+    loop {
+        later.mark_unchanged();
+        tokio::select! {
+            () = sleep(limit("statusDebounce")) => return Ok(()),
+            changed = later.changed() => changed?,
         }
     }
 }
@@ -215,7 +264,11 @@ fn snapshot(mut config: Value, payload: &Value) -> Value {
     .then(|| overrides_only(fields["keybindings"].as_array().expect("a list of rules")))
     .flatten();
     let sparse_settings = wants_sparse(payload, "sparseSettings");
-    if overrides.is_none() && !sparse_settings {
+    let providers = fields["providers"].as_array().cloned().unwrap_or_default();
+    let mut compact = wire::compact(providers, payload);
+    let profiles = compact.get_mut("modelCapabilityProfiles").map(Value::take);
+    fields.insert("providers".into(), compact["providers"].take());
+    if overrides.is_none() && !sparse_settings && profiles.is_none() {
         return json!({ "version": 1, "type": "snapshot", "config": config });
     }
     if sparse_settings {
@@ -225,6 +278,9 @@ fn snapshot(mut config: Value, payload: &Value) -> Value {
     if let Some(overrides) = overrides {
         fields.insert("keybindings".into(), overrides.into());
         fields.insert("keybindingsOverridesOnly".into(), true.into());
+    }
+    if let Some(profiles) = profiles {
+        fields.insert("modelCapabilityProfiles".into(), profiles);
     }
     json!({ "version": 1, "type": "compactSnapshot", "config": config })
 }

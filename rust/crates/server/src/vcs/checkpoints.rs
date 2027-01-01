@@ -565,11 +565,137 @@ fn has_checkpoint(git: &Git<'_>, name: &str) -> bool {
 }
 
 /// The ref a folder's snapshot is kept under.
-fn checkpoint_ref(scope: &str, ordinal: u64) -> String {
+pub fn checkpoint_ref(scope: &str, ordinal: u64) -> String {
     use base64::Engine;
     let key = &hex::encode(Sha256::digest(scope))[..32];
     let key = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key);
     format!("{REFS}/{key}/ordinal/{ordinal}")
+}
+
+/// What a folder held at one time, and what changed in it since the time before.
+pub struct Snapshot {
+    /// `ready`, `missing` for a folder git does not know, or `error`.
+    pub status: &'static str,
+    pub files: Vec<Value>,
+}
+
+impl Snapshot {
+    fn without_files(status: &'static str) -> Self {
+        Self {
+            status,
+            files: Vec::new(),
+        }
+    }
+}
+
+pub fn is_kept(cwd: &str, scope: &str, ordinal: u64) -> bool {
+    let git = Git { cwd, ceiling: None };
+    has_checkpoint(&git, &checkpoint_ref(scope, ordinal))
+}
+
+/// An earlier snapshot, as far as it was kept.
+pub fn found(cwd: &str, scope: &str, ordinal: u64) -> Snapshot {
+    Snapshot::without_files(match is_kept(cwd, scope, ordinal) {
+        true => "ready",
+        false => "missing",
+    })
+}
+
+/// Keeps what a folder holds under a ref of its own, leaving the index and the
+/// branches as they are.
+pub fn keep(cwd: &str, scope: &str, ordinal: u64) -> Snapshot {
+    let git = Git { cwd, ceiling: None };
+    if !matches!(detect(&git), Ok(Detected::Repository)) {
+        return Snapshot::without_files("missing");
+    }
+    let name = checkpoint_ref(scope, ordinal);
+    if let Err(failure) = commit_folder(&git, &name) {
+        eprintln!("keeping what {cwd} holds: {}", failure.error);
+        return Snapshot::without_files("error");
+    }
+    let Some(before) = ordinal.checked_sub(1) else {
+        return Snapshot::without_files("ready");
+    };
+    let from = checkpoint_ref(scope, before);
+    if !has_checkpoint(&git, &from) {
+        return Snapshot::without_files("ready");
+    }
+    let compared = Comparison {
+        git,
+        from,
+        to: name,
+        ignore_whitespace: false,
+        without: Vec::new(),
+    };
+    let files = compared.retained().or_else(|| {
+        let output = compared.diff(true, None, None).ok()?;
+        Some(numstat(&output.stdout))
+    });
+    let files = files.into_iter().flatten().map(|file| {
+        json!({
+            "path": file.path,
+            "kind": "modified",
+            "additions": file.added,
+            "deletions": file.removed,
+        })
+    });
+    Snapshot {
+        status: "ready",
+        files: files.collect(),
+    }
+}
+
+/// Commits everything in a folder's repository to a ref.
+fn commit_folder(git: &Git<'_>, name: &str) -> Result<(), GitError> {
+    const OPERATION: &str = "GitVcsDriver.checkpoints.captureCheckpoint";
+    const AUTHOR: [(&str, &str); 4] = [
+        ("GIT_AUTHOR_NAME", "T3 Code"),
+        ("GIT_AUTHOR_EMAIL", "t3code@users.noreply.github.com"),
+        ("GIT_COMMITTER_NAME", "T3 Code"),
+        ("GIT_COMMITTER_EMAIL", "t3code@users.noreply.github.com"),
+    ];
+    let index = std::env::temp_dir().join(format!("t3-checkpoint-{}", uuid::Uuid::new_v4()));
+    let run = |args: &[&str]| {
+        let input = Input {
+            index: Some(&index),
+            env: &AUTHOR,
+            ..Input::default()
+        };
+        let output = git.check_with(OPERATION, args, input, None)?;
+        Ok::<_, GitError>(super::git::trim(&output.stdout).to_owned())
+    };
+    let kept = (|| {
+        let head = git.is(
+            OPERATION,
+            &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+        )?;
+        run(match head {
+            true => &["read-tree", "HEAD"],
+            false => &["read-tree", "--empty"],
+        })?;
+        run(&["-c", "core.safecrlf=false", "add", "-A", "--", "."])?;
+        let tree = run(&["write-tree"])?;
+        let message = format!(
+            "t3 checkpoint ref={name}\n\nT3-Captured-At: {}",
+            crate::auth::now_millis()
+        );
+        let mut args = vec!["commit-tree", tree.as_str()];
+        if head {
+            args.extend(["-p", "HEAD"]);
+        }
+        args.extend(["-m", message.as_str()]);
+        let commit = run(&args)?;
+        run(&[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "update-ref",
+            name,
+            &commit,
+        ])
+    })();
+    let _ = std::fs::remove_file(&index);
+    let _ = std::fs::remove_file(index.with_extension("lock"));
+    kept.map(|_| ())
 }
 
 fn text<'a>(value: &'a Value, name: &str) -> &'a str {

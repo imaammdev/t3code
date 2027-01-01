@@ -3,6 +3,7 @@
 
 use super::commit::{Draft, Effect, Plan};
 use super::delete;
+use super::turns::{control, dispatch};
 use super::*;
 use crate::auth::from_iso;
 use crate::shell;
@@ -29,16 +30,11 @@ fn has_run(connection: &Connection, thread: &str, among: &str) -> Result<bool, r
 
 const PENDING_REQUEST: &str = "runtime_requests WHERE thread_id = ?1 AND status = 'pending'";
 
-/// A provider's session that a change to the thread would have to end.
-const LIVE_SESSION: &str = "provider_sessions AS session
-    JOIN orchestration_v2_projection_provider_session_bindings AS binding USING (provider_session_id)
-    WHERE binding.thread_id = ?1 AND session.status <> 'stopped'";
-
-/// Ending a session needs the provider process behind it.
-fn refuse_live_session(connection: &Connection, thread: &str) -> Result<(), Refusal> {
-    match exists(connection, LIVE_SESSION, thread)? {
+/// Ending a turn to change its thread is more than this server can do.
+fn refuse_at_work(connection: &Connection, thread: &str) -> Result<(), Refusal> {
+    match has_run(connection, thread, AT_WORK)? {
         true => Err(Refusal::unported(
-            "ending the provider session this thread still has open",
+            "changing this while the thread has a turn at work",
         )),
         false => Ok(()),
     }
@@ -94,6 +90,7 @@ impl Change {
             kind,
             thread: self.thread,
             undefined: self.undefined,
+            about: None,
             carries: None,
         }
     }
@@ -128,6 +125,12 @@ pub(super) fn decide(
         "thread.visit" => visit(connection, call, payload, now),
         "thread.delete" => delete::decide(connection, call, payload, now),
         "thread.archive" | "thread.unarchive" => archive(connection, call, now),
+        "message.dispatch" => dispatch::decide(connection, call, payload, now, settings),
+        "run.interrupt" => control::decide_interrupt(connection, call, payload, now),
+        "thread.stop" => control::decide_stop(connection, call, payload, now),
+        "runtime-request.respond" => control::decide_respond(connection, call, payload, now),
+        "queue.resume" => control::decide_resume(connection, call, now),
+        "queued-run.cancel" => control::decide_cancel(connection, call, payload, now),
         _ => {
             let thread = stored(connection, call.thread)?;
             if !thread["deletedAt"].is_null() {
@@ -268,6 +271,7 @@ fn visit(
             kind: "thread.visit-recorded",
             thread,
             undefined: Vec::new(),
+            about: None,
             carries: Some(carries),
         });
     }
@@ -383,7 +387,7 @@ fn push_archived(
     if !change.thread["guestShare"].is_null() {
         return Err(Refusal::unported("ending the guest share of the thread"));
     }
-    refuse_live_session(connection, &id)?;
+    control::detach(connection, plan, command, &id, "Thread archived.", &now)?;
     change.set("archivedAt", now.clone()).set("updatedAt", now);
     change.clear(&["titleRegeneration", "guestShare"]);
     change.end_watches();
@@ -392,6 +396,7 @@ fn push_archived(
         command: command.to_owned(),
         thread: id,
         request: json!({ "type": "terminal.cleanup" }),
+        id: None,
     });
     Ok(())
 }
@@ -438,6 +443,8 @@ fn mutate(
         undefined: Vec::new(),
     };
     let mut effects = Vec::new();
+    // Why the thread's provider has to start over, if it has to.
+    let mut ends = None;
     // Whether the thread counts as touched, which moves it up a list.
     let mut touched = true;
     let event = match kind {
@@ -474,6 +481,7 @@ fn mutate(
                 "snoozedUntil",
                 "snoozedAt",
             ]);
+            ends = Some("Thread settled.");
             "thread.settled"
         }
         "thread.unsettle" => {
@@ -599,7 +607,7 @@ fn mutate(
             touched = false;
             let tools = &payload["toolOverrides"];
             if !same_tools(tools, &was["toolOverrides"]) {
-                refuse_live_session(connection, call.thread)?;
+                ends = Some("Tools changed.");
                 if has_run(connection, call.thread, UNFINISHED)?
                     || exists(connection, PENDING_REQUEST, call.thread)?
                 {
@@ -625,7 +633,11 @@ fn mutate(
             "thread.marked-unread"
         }
         "thread.metadata.update" => {
-            update_metadata(connection, call, payload, &was, &mut change, &at)?;
+            update_metadata(payload, &was, &mut change, &at)?;
+            if change.thread["worktreePath"] != was["worktreePath"] {
+                refuse_at_work(connection, call.thread)?;
+                ends = Some("Workspace changed.");
+            }
             if change.thread["title"] != was["title"] {
                 effects.push(Effect {
                     command: call.command.to_owned(),
@@ -634,6 +646,7 @@ fn mutate(
                         "type": "provider-session.apply-thread-title",
                         "title": change.thread["title"],
                     }),
+                    id: None,
                 });
             }
             "thread.metadata-updated"
@@ -648,7 +661,8 @@ fn mutate(
             "thread.issue-synced"
         }
         "thread.runtime-mode.set" => {
-            refuse_live_session(connection, call.thread)?;
+            refuse_at_work(connection, call.thread)?;
+            ends = Some("Runtime mode changed.");
             change.set("runtimeMode", payload["runtimeMode"].clone());
             "thread.runtime-mode-updated"
         }
@@ -663,13 +677,24 @@ fn mutate(
         }
     };
     if touched {
-        change.set("updatedAt", at);
+        change.set("updatedAt", at.clone());
     }
-    Ok(Plan {
+    let mut plan = Plan {
         drafts: vec![change.into_draft(event)],
         effects,
         ..Plan::default()
-    })
+    };
+    if let Some(reason) = ends {
+        control::detach(
+            connection,
+            &mut plan,
+            call.command,
+            call.thread,
+            reason,
+            &at,
+        )?;
+    }
+    Ok(plan)
 }
 
 /// Ends a snooze. A thread that was awake keeps when it last woke.
@@ -727,7 +752,7 @@ fn check_settle(connection: &Connection, call: Call, payload: &Value) -> Result<
     if exists(connection, PENDING_LINK, thread)? {
         return Err(Refusal::unported("closing the link this thread waits for"));
     }
-    refuse_live_session(connection, thread)
+    Ok(())
 }
 
 struct Queued {
@@ -941,17 +966,11 @@ pub(super) fn is_used(connection: &Connection, thread: &str) -> Result<bool, rus
 }
 
 fn update_metadata(
-    connection: &Connection,
-    call: Call,
     payload: &Value,
     was: &Value,
     change: &mut Change,
     at: &str,
 ) -> Result<(), Refusal> {
-    let worktree = payload.get("worktreePath");
-    if worktree.is_some_and(|path| *path != was["worktreePath"]) {
-        refuse_live_session(connection, call.thread)?;
-    }
     if let Some(title) = given(payload, "title") {
         change
             .set("title", title.clone())

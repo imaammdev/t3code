@@ -12,6 +12,7 @@ pub mod managed;
 mod opens;
 mod projects;
 mod threads;
+mod turns;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -200,6 +201,7 @@ pub struct Commands {
     writer: Mutex<Option<Writer>>,
     /// Woken after a command, which may have left work to carry out.
     work: tokio::sync::Notify,
+    turns: turns::Turns,
 }
 
 /// Reads a command as its contract declares it, with what surrounds its texts
@@ -265,6 +267,7 @@ impl Commands {
             scratch: managed::ScratchRoot::of(state_dir),
             writer: Mutex::new(None),
             work: tokio::sync::Notify::new(),
+            turns: turns::Turns::new(),
         }
     }
 
@@ -296,7 +299,7 @@ impl Commands {
         // Still holding the writer, so that commits are told in order.
         if !events.is_empty() {
             self.hub.publish(&events);
-            self.work.notify_one();
+            self.wake();
         }
         Ok(answer)
     }
@@ -330,7 +333,14 @@ impl Commands {
                 })
             })
         })
-        .map(|sequence| json!({ "sequence": sequence }))
+        .map(|sequence| {
+            if call.kind == "queue.resume"
+                && let Err(reason) = self.start_queued(call.thread, true)
+            {
+                eprintln!("starting the next message: {reason}");
+            }
+            json!({ "sequence": sequence })
+        })
         .map_err(|refusal| call.into_failure(refusal))
     }
 

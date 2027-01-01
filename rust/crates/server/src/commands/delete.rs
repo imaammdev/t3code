@@ -42,7 +42,7 @@ pub(super) fn decide(
             .chain(cascade)
             .collect(),
         kinds: ABANDONED,
-        reason: "Thread deleted.",
+        reason: "Thread deleted.".into(),
     });
     Ok(plan)
 }
@@ -117,10 +117,6 @@ fn refuse_unfinished(connection: &Connection, id: &str) -> Result<(), Refusal> {
         "runtime_requests WHERE thread_id = ?1 AND status = 'pending'",
         "provider_threads WHERE status = 'active'
             AND json_extract(payload_json, '$.appThreadId') = ?1",
-        "provider_sessions AS session
-            JOIN orchestration_v2_projection_provider_session_bindings AS binding
-              USING (provider_session_id)
-            WHERE binding.thread_id = ?1 AND session.status <> 'stopped'",
     ];
     for from in unfinished {
         if exists(connection, from, id)? {
@@ -148,7 +144,8 @@ pub(super) fn push(
     let attachments = attachments(connection, &thread)?.ok_or_else(|| {
         Refusal::unported("telling which files a thread with forks or rendered output holds")
     })?;
-    let now = Value::from(to_iso(now));
+    let at = to_iso(now);
+    let now = Value::from(at.as_str());
     if thread["deletedAt"].is_null() {
         thread["deletedAt"] = now.clone();
     }
@@ -158,8 +155,10 @@ pub(super) fn push(
         kind: "thread.deleted",
         thread,
         undefined: Vec::new(),
+        about: None,
         carries: None,
     });
+    super::turns::control::detach(connection, plan, command, &id, "Thread deleted.", &at)?;
     let mut requests = vec![
         json!({ "type": "scheduled-tasks.cleanup" }),
         json!({ "type": "terminal.cleanup" }),
@@ -174,6 +173,7 @@ pub(super) fn push(
             command: command.to_owned(),
             thread: id.clone(),
             request,
+            id: None,
         }));
     Ok(())
 }

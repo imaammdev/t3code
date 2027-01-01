@@ -1,0 +1,3535 @@
+{
+  "search": [
+    {
+      "text": "plain",
+      "readable": null,
+      "pairs": null
+    },
+    {
+      "text": "a \\*star\\* and a \\_line\\_",
+      "readable": "a *star* and a _line_",
+      "pairs": null
+    },
+    {
+      "text": "see [the file](/a/b.ts:3) now",
+      "readable": null,
+      "pairs": null
+    },
+    {
+      "text": "![picture](/a.png) after",
+      "readable": null,
+      "pairs": null
+    },
+    {
+      "text": "[nested [inner](/x) outer](/y)",
+      "readable": null,
+      "pairs": null
+    },
+    {
+      "text": "`[code](/x) \\*` and [text](/y)",
+      "readable": null,
+      "pairs": null
+    },
+    {
+      "text": "``two ` ticks`` [a](b)",
+      "readable": null,
+      "pairs": null
+    },
+    {
+      "text": "an open ` tick [a](b)\nnext [c](d)",
+      "readable": null,
+      "pairs": null
+    },
+    {
+      "text": "C:\\logs\\[old]\\.t3 stays",
+      "readable": null,
+      "pairs": null
+    },
+    {
+      "text": "&#91;quoted&#93; text",
+      "readable": "[quoted] text",
+      "pairs": null
+    },
+    {
+      "text": "[broken](no\nclose)",
+      "readable": null,
+      "pairs": null
+    },
+    {
+      "text": "[angle](<a b>) [angle](<>)",
+      "readable": null,
+      "pairs": null
+    },
+    {
+      "text": "[x](a (b) c) tail",
+      "readable": null,
+      "pairs": null
+    },
+    {
+      "text": "漢字かなカナ and 한국어",
+      "readable": null,
+      "pairs": "漢字 字か かな なカ カナ 한국 국어"
+    },
+    {
+      "text": "がく single 漢 alone",
+      "readable": null,
+      "pairs": "がく"
+    },
+    {
+      "text": "漢字 [漢字](/x)",
+      "readable": null,
+      "pairs": "漢字"
+    },
+    {
+      "text": "]( stray [ ]",
+      "readable": null,
+      "pairs": null
+    },
+    {
+      "text": "[a]  (b)",
+      "readable": null,
+      "pairs": null
+    },
+    {
+      "text": "[t](/u \"title\")",
+      "readable": null,
+      "pairs": null
+    },
+    {
+      "text": "line\r\n[a](b)\r\n`[c](d)",
+      "readable": null,
+      "pairs": null
+    }
+  ],
+  "streaming": [
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "One lin",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "One line that ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "One line that stays o",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "One line that stays one line",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "One line that stays one line.",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "One line that stays one line.",
+        "streaming": false,
+        "told": ["One line that stays one line."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "One line that",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "One line that stays one li",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "One line that stays one line.",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "One line that stays one line.",
+        "streaming": false,
+        "told": ["One line that stays one line."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "First p",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "First paragrap",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "First paragraph.\n\nSec",
+        "streaming": true,
+        "told": ["First paragraph.\n\n"]
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "First paragraph.\n\nSecond par",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "First paragraph.\n\nSecond paragraph ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "First paragraph.\n\nSecond paragraph goes on",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "assistant_message",
+        "text": "First paragraph.\n\nSecond paragraph goes on.\n\nThir",
+        "streaming": true,
+        "told": ["First paragraph.\n\nSecond paragraph goes on.\n\n"]
+      },
+      {
+        "at": 2260,
+        "type": "assistant_message",
+        "text": "First paragraph.\n\nSecond paragraph goes on.\n\nThird.",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2310,
+        "type": "assistant_message",
+        "text": "First paragraph.\n\nSecond paragraph goes on.\n\nThird.",
+        "streaming": false,
+        "told": ["First paragraph.\n\nSecond paragraph goes on.\n\nThird."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "First paragra",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "First paragraph.\n\nSecond p",
+        "streaming": true,
+        "told": ["First paragraph.\n\n"]
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "First paragraph.\n\nSecond paragraph goes",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "First paragraph.\n\nSecond paragraph goes on.\n\nThird.",
+        "streaming": true,
+        "told": ["First paragraph.\n\nSecond paragraph goes on.\n\n"]
+      },
+      {
+        "at": 2810,
+        "type": "assistant_message",
+        "text": "First paragraph.\n\nSecond paragraph goes on.\n\nThird.",
+        "streaming": false,
+        "told": ["First paragraph.\n\nSecond paragraph goes on.\n\nThird."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "Intro:\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "Intro:\n- one\n-",
+        "streaming": true,
+        "told": ["Intro:\n"]
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "Intro:\n- one\n- two an",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "Intro:\n- one\n- two and more\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "Intro:\n- one\n- two and more\n- three",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "Intro:\n- one\n- two and more\n- three\n\nAfter",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "assistant_message",
+        "text": "Intro:\n- one\n- two and more\n- three\n\nAfter.",
+        "streaming": true,
+        "told": ["Intro:\n- one\n- two and more\n- three\n\n"]
+      },
+      {
+        "at": 2260,
+        "type": "assistant_message",
+        "text": "Intro:\n- one\n- two and more\n- three\n\nAfter.",
+        "streaming": false,
+        "told": ["Intro:\n- one\n- two and more\n- three\n\nAfter."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "Intro:\n- one\n",
+        "streaming": true,
+        "told": ["Intro:\n"]
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "Intro:\n- one\n- two and mor",
+        "streaming": true,
+        "told": ["Intro:\n- one\n"]
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "Intro:\n- one\n- two and more\n- three\n\nAf",
+        "streaming": true,
+        "told": ["Intro:\n- one\n- two and more\n- three\n\n"]
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "Intro:\n- one\n- two and more\n- three\n\nAfter.",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2810,
+        "type": "assistant_message",
+        "text": "Intro:\n- one\n- two and more\n- three\n\nAfter.",
+        "streaming": false,
+        "told": ["Intro:\n- one\n- two and more\n- three\n\nAfter."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "Title b",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "Title below\n\n#",
+        "streaming": true,
+        "told": ["Title below\n\n"]
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "Title below\n\n## Headi",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "Title below\n\n## Heading\n\nBod",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "Title below\n\n## Heading\n\nBody text.",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bol",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "assistant_message",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bold title",
+        "streaming": true,
+        "told": ["Title below\n\n## Heading\n\nBody text.\n\n"]
+      },
+      {
+        "at": 2260,
+        "type": "assistant_message",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n\nMor",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2310,
+        "type": "assistant_message",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n\nMore.",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2370,
+        "type": "assistant_message",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n\nMore.",
+        "streaming": false,
+        "told": ["Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n\nMore."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "Title below\n\n",
+        "streaming": true,
+        "told": ["Title below\n\n"]
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "Title below\n\n## Heading\n\nB",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**",
+        "streaming": true,
+        "told": ["Title below\n\n## Heading\n\nBody text.\n\n"]
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2810,
+        "type": "assistant_message",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n\nMore.",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 3260,
+        "type": "assistant_message",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n\nMore.",
+        "streaming": false,
+        "told": ["Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n\nMore."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "Text\n# ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "Text\n# Top\nbod",
+        "streaming": true,
+        "told": ["Text\n"]
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "Text\n# Top\nbody\n## Ne",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "Text\n# Top\nbody\n## Next\nbody",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "Text\n# Top\nbody\n## Next\nbody two\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "Text\n# Top\nbody\n## Next\nbody two\n",
+        "streaming": false,
+        "told": ["Text\n# Top\nbody\n## Next\nbody two\n"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "Text\n# Top\nbo",
+        "streaming": true,
+        "told": ["Text\n"]
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "Text\n# Top\nbody\n## Next\nbo",
+        "streaming": true,
+        "told": ["Text\n# Top\nbody\n"]
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "Text\n# Top\nbody\n## Next\nbody two\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "Text\n# Top\nbody\n## Next\nbody two\n",
+        "streaming": false,
+        "told": ["Text\n# Top\nbody\n## Next\nbody two\n"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "Code:\n\n",
+        "streaming": true,
+        "told": ["Code:\n\n"]
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\nc",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\nconst a ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nc",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n``",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter",
+        "streaming": true,
+        "told": ["Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\n"]
+      },
+      {
+        "at": 2260,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fe",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2310,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\nen",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2370,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\nend",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2420,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\nend",
+        "streaming": false,
+        "told": ["Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\nend"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\n",
+        "streaming": true,
+        "told": ["Code:\n\n"]
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\nconst a = 1;\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter th",
+        "streaming": true,
+        "told": ["Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\n"]
+      },
+      {
+        "at": 2810,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\nend",
+        "streaming": true,
+        "told": ["Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\n"]
+      },
+      {
+        "at": 3260,
+        "type": "assistant_message",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\nend",
+        "streaming": false,
+        "told": ["Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\nend"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "- ```sh",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "- ```sh\n  ls\n\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "- ```sh\n  ls\n\n  pwd\n ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- ",
+        "streaming": true,
+        "told": ["- ```sh\n  ls\n\n  pwd\n  ```\n"]
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- next it",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\ndon",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "assistant_message",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\ndone",
+        "streaming": true,
+        "told": ["- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\n"]
+      },
+      {
+        "at": 2260,
+        "type": "assistant_message",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\ndone",
+        "streaming": false,
+        "told": ["- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\ndone"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "- ```sh\n  ls\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n",
+        "streaming": true,
+        "told": ["- ```sh\n  ls\n\n  pwd\n  ```\n"]
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\n",
+        "streaming": true,
+        "told": ["- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\n"]
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\ndone",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2810,
+        "type": "assistant_message",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\ndone",
+        "streaming": false,
+        "told": ["- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\ndone"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "1. - ~~",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "1. - ~~~\n     ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "1. - ~~~\n     a\n\n    ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "1. - ~~~\n     a\n\n     b\n  ou",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "1. - ~~~\n     a\n\n     b\n  out\n\nlast",
+        "streaming": true,
+        "told": ["1. - ~~~\n     a\n\n     b\n  out\n\n"]
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "1. - ~~~\n     a\n\n     b\n  out\n\nlast",
+        "streaming": false,
+        "told": ["1. - ~~~\n     a\n\n     b\n  out\n\nlast"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "1. - ~~~\n    ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "1. - ~~~\n     a\n\n     b\n  ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "1. - ~~~\n     a\n\n     b\n  out\n\nlast",
+        "streaming": true,
+        "told": ["1. - ~~~\n     a\n\n     b\n  out\n\n"]
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "1. - ~~~\n     a\n\n     b\n  out\n\nlast",
+        "streaming": false,
+        "told": ["1. - ~~~\n     a\n\n     b\n  out\n\nlast"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "```npm ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "```npm test```",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "```npm test``` runs i",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "```npm test``` runs inline\n\n",
+        "streaming": true,
+        "told": ["```npm test``` runs inline\n\n"]
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "```npm test``` runs inline\n\nnext\n\nl",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "```npm test``` runs inline\n\nnext\n\nlast",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "assistant_message",
+        "text": "```npm test``` runs inline\n\nnext\n\nlast",
+        "streaming": false,
+        "told": ["```npm test``` runs inline\n\nnext\n\nlast"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "```npm test``",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "```npm test``` runs inline",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "```npm test``` runs inline\n\nnext\n\nlast",
+        "streaming": true,
+        "told": ["```npm test``` runs inline\n\nnext\n\n"]
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "```npm test``` runs inline\n\nnext\n\nlast",
+        "streaming": false,
+        "told": ["```npm test``` runs inline\n\nnext\n\nlast"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "Windows",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "Windows\r\n\r\nlin",
+        "streaming": true,
+        "told": ["Windows\r\n\r\n"]
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "Windows\r\n\r\nline two\r\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- ite",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- item\r\n- it",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- item\r\n- item two\r",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "assistant_message",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- item\r\n- item two\r\n",
+        "streaming": true,
+        "told": ["Windows\r\n\r\nline two\r\n\r\n- item\r\n"]
+      },
+      {
+        "at": 2260,
+        "type": "assistant_message",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- item\r\n- item two\r\n",
+        "streaming": false,
+        "told": ["Windows\r\n\r\nline two\r\n\r\n- item\r\n- item two\r\n"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "Windows\r\n\r\nli",
+        "streaming": true,
+        "told": ["Windows\r\n\r\n"]
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- i",
+        "streaming": true,
+        "told": ["Windows\r\n\r\nline two\r\n\r\n"]
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- item\r\n- item t",
+        "streaming": true,
+        "told": ["Windows\r\n\r\nline two\r\n\r\n- item\r\n"]
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- item\r\n- item two\r\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2810,
+        "type": "assistant_message",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- item\r\n- item two\r\n",
+        "streaming": false,
+        "told": ["Windows\r\n\r\nline two\r\n\r\n- item\r\n- item two\r\n"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "Old mac",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "Old mac\r\rline ",
+        "streaming": true,
+        "told": ["Old mac\r\r"]
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "Old mac\r\rline two\r\r1)",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "Old mac\r\rline two\r\r1) first\r",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "Old mac\r\rline two\r\r1) first\r2) seco",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "Old mac\r\rline two\r\r1) first\r2) second\r",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "assistant_message",
+        "text": "Old mac\r\rline two\r\r1) first\r2) second\r",
+        "streaming": false,
+        "told": ["Old mac\r\rline two\r\r1) first\r2) second\r"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "Old mac\r\rline",
+        "streaming": true,
+        "told": ["Old mac\r\r"]
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "Old mac\r\rline two\r\r1) firs",
+        "streaming": true,
+        "told": ["Old mac\r\rline two\r\r"]
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "Old mac\r\rline two\r\r1) first\r2) second\r",
+        "streaming": true,
+        "told": ["Old mac\r\rline two\r\r1) first\r"]
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "Old mac\r\rline two\r\r1) first\r2) second\r",
+        "streaming": false,
+        "told": ["Old mac\r\rline two\r\r1) first\r2) second\r"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "~~~~\n~~",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "~~~~\n~~~\nstill",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "~~~~\n~~~\nstill code\n~",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "~~~~\n~~~\nstill code\n~~~~\nout",
+        "streaming": true,
+        "told": ["~~~~\n~~~\nstill code\n~~~~\n"]
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "~~~~\n~~~\nstill code\n~~~~\nout\n\nend",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "~~~~\n~~~\nstill code\n~~~~\nout\n\nend",
+        "streaming": false,
+        "told": ["~~~~\n~~~\nstill code\n~~~~\nout\n\nend"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "~~~~\n~~~\nstil",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "~~~~\n~~~\nstill code\n~~~~\no",
+        "streaming": true,
+        "told": ["~~~~\n~~~\nstill code\n~~~~\n"]
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "~~~~\n~~~\nstill code\n~~~~\nout\n\nend",
+        "streaming": true,
+        "told": ["~~~~\n~~~\nstill code\n~~~~\nout\n\n"]
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "~~~~\n~~~\nstill code\n~~~~\nout\n\nend",
+        "streaming": false,
+        "told": ["~~~~\n~~~\nstill code\n~~~~\nout\n\nend"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "漢字の段落。\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "漢字の段落。\n\n🚀 emoj",
+        "streaming": true,
+        "told": ["漢字の段落。\n\n"]
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "漢字の段落。\n\n🚀 emoji parag",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n*",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n*",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* star t",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "assistant_message",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* star two\n",
+        "streaming": true,
+        "told": ["漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n"]
+      },
+      {
+        "at": 2260,
+        "type": "assistant_message",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* star two\n",
+        "streaming": false,
+        "told": ["漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* star two\n"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "漢字の段落。\n\n🚀 emo",
+        "streaming": true,
+        "told": ["漢字の段落。\n\n"]
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* sta",
+        "streaming": true,
+        "told": ["漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n"]
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* star two\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2810,
+        "type": "assistant_message",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* star two\n",
+        "streaming": false,
+        "told": ["漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* star two\n"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "::brows",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "::browser-comp",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "::browser-complete{ti",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "::browser-complete{title=\"Do",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "::browser-complete{title=\"Done it\"}",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "::browser-complete{title=\"Done it\"}",
+        "streaming": false,
+        "told": []
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "::browser-com",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "::browser-complete{title=\"",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "::browser-complete{title=\"Done it\"}",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "::browser-complete{title=\"Done it\"}",
+        "streaming": false,
+        "told": []
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "::brows",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "::browser-comp",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "::browser-complete{ti",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "::browser-complete{title=\"Do",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "::browser-complete{title=\"Done \\\"it",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "::browser-complete{title=\"Done \\\"it",
+        "streaming": false,
+        "told": ["::browser-complete{title=\"Done \\\"it"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "::browser-com",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "::browser-complete{title=\"",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "::browser-complete{title=\"Done \\\"it",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "::browser-complete{title=\"Done \\\"it",
+        "streaming": false,
+        "told": ["::browser-complete{title=\"Done \\\"it"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "**not a",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "assistant_message",
+        "text": "**not a title*",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "assistant_message",
+        "text": "**not a title** becau",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "assistant_message",
+        "text": "**not a title** because text",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "assistant_message",
+        "text": "**not a title** because text follow",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "assistant_message",
+        "text": "**not a title** because text follows\n\nnext",
+        "streaming": true,
+        "told": ["**not a title** because text follows\n\n"]
+      },
+      {
+        "at": 1310,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "assistant_message",
+        "text": "**not a title** because text follows\n\nnext\n\nend",
+        "streaming": true,
+        "told": ["**not a title** because text follows\n\nnext\n\n"]
+      },
+      {
+        "at": 2260,
+        "type": "assistant_message",
+        "text": "**not a title** because text follows\n\nnext\n\nend",
+        "streaming": false,
+        "told": ["**not a title** because text follows\n\nnext\n\nend"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "assistant_message",
+        "text": "**not a title",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "assistant_message",
+        "text": "**not a title** because te",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "assistant_message",
+        "text": "**not a title** because text follows\n\nn",
+        "streaming": true,
+        "told": ["**not a title** because text follows\n\n"]
+      },
+      {
+        "at": 2350,
+        "type": "assistant_message",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "assistant_message",
+        "text": "**not a title** because text follows\n\nnext\n\nend",
+        "streaming": true,
+        "told": ["**not a title** because text follows\n\nnext\n\n"]
+      },
+      {
+        "at": 2810,
+        "type": "assistant_message",
+        "text": "**not a title** because text follows\n\nnext\n\nend",
+        "streaming": false,
+        "told": ["**not a title** because text follows\n\nnext\n\nend"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "One lin",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "One line that ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "One line that stays o",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "One line that stays one line",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "One line that stays one line.",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "One line that stays one line.",
+        "streaming": false,
+        "told": ["One line that stays one line."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "One line that",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "One line that stays one li",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "One line that stays one line.",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": ["One line that stays one line."]
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "One line that stays one line.",
+        "streaming": false,
+        "told": ["One line that stays one line."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "First p",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "First paragrap",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "First paragraph.\n\nSec",
+        "streaming": true,
+        "told": ["First paragraph.\n\n"]
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "First paragraph.\n\nSecond par",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "First paragraph.\n\nSecond paragraph ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "First paragraph.\n\nSecond paragraph goes on",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "reasoning",
+        "text": "First paragraph.\n\nSecond paragraph goes on.\n\nThir",
+        "streaming": true,
+        "told": ["First paragraph.\n\nSecond paragraph goes on.\n\n"]
+      },
+      {
+        "at": 2260,
+        "type": "reasoning",
+        "text": "First paragraph.\n\nSecond paragraph goes on.\n\nThird.",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2310,
+        "type": "reasoning",
+        "text": "First paragraph.\n\nSecond paragraph goes on.\n\nThird.",
+        "streaming": false,
+        "told": ["First paragraph.\n\nSecond paragraph goes on.\n\nThird."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "First paragra",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "First paragraph.\n\nSecond p",
+        "streaming": true,
+        "told": ["First paragraph.\n\n"]
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "First paragraph.\n\nSecond paragraph goes",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": ["First paragraph.\n\nSecond paragraph goes"]
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "First paragraph.\n\nSecond paragraph goes on.\n\nThird.",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2810,
+        "type": "reasoning",
+        "text": "First paragraph.\n\nSecond paragraph goes on.\n\nThird.",
+        "streaming": false,
+        "told": ["First paragraph.\n\nSecond paragraph goes on.\n\nThird."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "Intro:\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "Intro:\n- one\n-",
+        "streaming": true,
+        "told": ["Intro:\n"]
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "Intro:\n- one\n- two an",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "Intro:\n- one\n- two and more\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "Intro:\n- one\n- two and more\n- three",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "Intro:\n- one\n- two and more\n- three\n\nAfter",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "reasoning",
+        "text": "Intro:\n- one\n- two and more\n- three\n\nAfter.",
+        "streaming": true,
+        "told": ["Intro:\n- one\n- two and more\n- three\n\n"]
+      },
+      {
+        "at": 2260,
+        "type": "reasoning",
+        "text": "Intro:\n- one\n- two and more\n- three\n\nAfter.",
+        "streaming": false,
+        "told": ["Intro:\n- one\n- two and more\n- three\n\nAfter."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "Intro:\n- one\n",
+        "streaming": true,
+        "told": ["Intro:\n"]
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "Intro:\n- one\n- two and mor",
+        "streaming": true,
+        "told": ["Intro:\n- one\n"]
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "Intro:\n- one\n- two and more\n- three\n\nAf",
+        "streaming": true,
+        "told": ["Intro:\n- one\n- two and more\n- three\n\n"]
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "Intro:\n- one\n- two and more\n- three\n\nAfter.",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2810,
+        "type": "reasoning",
+        "text": "Intro:\n- one\n- two and more\n- three\n\nAfter.",
+        "streaming": false,
+        "told": ["Intro:\n- one\n- two and more\n- three\n\nAfter."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "Title b",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "Title below\n\n#",
+        "streaming": true,
+        "told": ["Title below\n\n"]
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "Title below\n\n## Headi",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "Title below\n\n## Heading\n\nBod",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "Title below\n\n## Heading\n\nBody text.",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bol",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "reasoning",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bold title",
+        "streaming": true,
+        "told": ["Title below\n\n## Heading\n\nBody text.\n\n"]
+      },
+      {
+        "at": 2260,
+        "type": "reasoning",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n\nMor",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2310,
+        "type": "reasoning",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n\nMore.",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2370,
+        "type": "reasoning",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n\nMore.",
+        "streaming": false,
+        "told": ["Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n\nMore."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "Title below\n\n",
+        "streaming": true,
+        "told": ["Title below\n\n"]
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "Title below\n\n## Heading\n\nB",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**",
+        "streaming": true,
+        "told": ["Title below\n\n## Heading\n\nBody text.\n\n"]
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2810,
+        "type": "reasoning",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n\nMore.",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 3260,
+        "type": "reasoning",
+        "text": "Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n\nMore.",
+        "streaming": false,
+        "told": ["Title below\n\n## Heading\n\nBody text.\n\n**Bold title**\n\nMore."]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "Text\n# ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "Text\n# Top\nbod",
+        "streaming": true,
+        "told": ["Text\n"]
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "Text\n# Top\nbody\n## Ne",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "Text\n# Top\nbody\n## Next\nbody",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "Text\n# Top\nbody\n## Next\nbody two\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "Text\n# Top\nbody\n## Next\nbody two\n",
+        "streaming": false,
+        "told": ["Text\n# Top\nbody\n## Next\nbody two\n"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "Text\n# Top\nbo",
+        "streaming": true,
+        "told": ["Text\n"]
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "Text\n# Top\nbody\n## Next\nbo",
+        "streaming": true,
+        "told": ["Text\n# Top\nbody\n"]
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "Text\n# Top\nbody\n## Next\nbody two\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": ["Text\n# Top\nbody\n## Next\nbody two\n"]
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "Text\n# Top\nbody\n## Next\nbody two\n",
+        "streaming": false,
+        "told": ["Text\n# Top\nbody\n## Next\nbody two\n"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "Code:\n\n",
+        "streaming": true,
+        "told": ["Code:\n\n"]
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\nc",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\nconst a ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nc",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n``",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter",
+        "streaming": true,
+        "told": ["Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\n"]
+      },
+      {
+        "at": 2260,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fe",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2310,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\nen",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2370,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\nend",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2420,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\nend",
+        "streaming": false,
+        "told": ["Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\nend"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\n",
+        "streaming": true,
+        "told": ["Code:\n\n"]
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\nconst a = 1;\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": ["Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;"]
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter th",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2810,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\nend",
+        "streaming": true,
+        "told": ["Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\n"]
+      },
+      {
+        "at": 3260,
+        "type": "reasoning",
+        "text": "Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\nend",
+        "streaming": false,
+        "told": ["Code:\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nafter the fence\n\nend"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "- ```sh",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "- ```sh\n  ls\n\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "- ```sh\n  ls\n\n  pwd\n ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- ",
+        "streaming": true,
+        "told": ["- ```sh\n  ls\n\n  pwd\n  ```\n"]
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- next it",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\ndon",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "reasoning",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\ndone",
+        "streaming": true,
+        "told": ["- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\n"]
+      },
+      {
+        "at": 2260,
+        "type": "reasoning",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\ndone",
+        "streaming": false,
+        "told": ["- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\ndone"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "- ```sh\n  ls\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n",
+        "streaming": true,
+        "told": ["- ```sh\n  ls\n\n  pwd\n  ```\n"]
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\n",
+        "streaming": true,
+        "told": ["- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\n"]
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\ndone",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2810,
+        "type": "reasoning",
+        "text": "- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\ndone",
+        "streaming": false,
+        "told": ["- ```sh\n  ls\n\n  pwd\n  ```\n- next item\n\ndone"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "1. - ~~",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "1. - ~~~\n     ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "1. - ~~~\n     a\n\n    ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "1. - ~~~\n     a\n\n     b\n  ou",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "1. - ~~~\n     a\n\n     b\n  out\n\nlast",
+        "streaming": true,
+        "told": ["1. - ~~~\n     a\n\n     b\n  out\n\n"]
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "1. - ~~~\n     a\n\n     b\n  out\n\nlast",
+        "streaming": false,
+        "told": ["1. - ~~~\n     a\n\n     b\n  out\n\nlast"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "1. - ~~~\n    ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "1. - ~~~\n     a\n\n     b\n  ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "1. - ~~~\n     a\n\n     b\n  out\n\nlast",
+        "streaming": true,
+        "told": ["1. - ~~~\n     a\n\n     b\n  out\n\n"]
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "1. - ~~~\n     a\n\n     b\n  out\n\nlast",
+        "streaming": false,
+        "told": ["1. - ~~~\n     a\n\n     b\n  out\n\nlast"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "```npm ",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "```npm test```",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "```npm test``` runs i",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "```npm test``` runs inline\n\n",
+        "streaming": true,
+        "told": ["```npm test``` runs inline\n\n"]
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "```npm test``` runs inline\n\nnext\n\nl",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "```npm test``` runs inline\n\nnext\n\nlast",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "reasoning",
+        "text": "```npm test``` runs inline\n\nnext\n\nlast",
+        "streaming": false,
+        "told": ["```npm test``` runs inline\n\nnext\n\nlast"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "```npm test``",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "```npm test``` runs inline",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "```npm test``` runs inline\n\nnext\n\nlast",
+        "streaming": true,
+        "told": ["```npm test``` runs inline\n\nnext\n\n"]
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "```npm test``` runs inline\n\nnext\n\nlast",
+        "streaming": false,
+        "told": ["```npm test``` runs inline\n\nnext\n\nlast"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "Windows",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "Windows\r\n\r\nlin",
+        "streaming": true,
+        "told": ["Windows\r\n\r\n"]
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "Windows\r\n\r\nline two\r\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- ite",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- item\r\n- it",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- item\r\n- item two\r",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "reasoning",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- item\r\n- item two\r\n",
+        "streaming": true,
+        "told": ["Windows\r\n\r\nline two\r\n\r\n- item\r\n"]
+      },
+      {
+        "at": 2260,
+        "type": "reasoning",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- item\r\n- item two\r\n",
+        "streaming": false,
+        "told": ["Windows\r\n\r\nline two\r\n\r\n- item\r\n- item two\r\n"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "Windows\r\n\r\nli",
+        "streaming": true,
+        "told": ["Windows\r\n\r\n"]
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- i",
+        "streaming": true,
+        "told": ["Windows\r\n\r\nline two\r\n\r\n"]
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- item\r\n- item t",
+        "streaming": true,
+        "told": ["Windows\r\n\r\nline two\r\n\r\n- item\r\n"]
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- item\r\n- item two\r\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2810,
+        "type": "reasoning",
+        "text": "Windows\r\n\r\nline two\r\n\r\n- item\r\n- item two\r\n",
+        "streaming": false,
+        "told": ["Windows\r\n\r\nline two\r\n\r\n- item\r\n- item two\r\n"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "Old mac",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "Old mac\r\rline ",
+        "streaming": true,
+        "told": ["Old mac\r\r"]
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "Old mac\r\rline two\r\r1)",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "Old mac\r\rline two\r\r1) first\r",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "Old mac\r\rline two\r\r1) first\r2) seco",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "Old mac\r\rline two\r\r1) first\r2) second\r",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "reasoning",
+        "text": "Old mac\r\rline two\r\r1) first\r2) second\r",
+        "streaming": false,
+        "told": ["Old mac\r\rline two\r\r1) first\r2) second\r"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "Old mac\r\rline",
+        "streaming": true,
+        "told": ["Old mac\r\r"]
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "Old mac\r\rline two\r\r1) firs",
+        "streaming": true,
+        "told": ["Old mac\r\rline two\r\r"]
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "Old mac\r\rline two\r\r1) first\r2) second\r",
+        "streaming": true,
+        "told": ["Old mac\r\rline two\r\r1) first\r"]
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "Old mac\r\rline two\r\r1) first\r2) second\r",
+        "streaming": false,
+        "told": ["Old mac\r\rline two\r\r1) first\r2) second\r"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "~~~~\n~~",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "~~~~\n~~~\nstill",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "~~~~\n~~~\nstill code\n~",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "~~~~\n~~~\nstill code\n~~~~\nout",
+        "streaming": true,
+        "told": ["~~~~\n~~~\nstill code\n~~~~\n"]
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "~~~~\n~~~\nstill code\n~~~~\nout\n\nend",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "~~~~\n~~~\nstill code\n~~~~\nout\n\nend",
+        "streaming": false,
+        "told": ["~~~~\n~~~\nstill code\n~~~~\nout\n\nend"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "~~~~\n~~~\nstil",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "~~~~\n~~~\nstill code\n~~~~\no",
+        "streaming": true,
+        "told": ["~~~~\n~~~\nstill code\n~~~~\n"]
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "~~~~\n~~~\nstill code\n~~~~\nout\n\nend",
+        "streaming": true,
+        "told": ["~~~~\n~~~\nstill code\n~~~~\nout\n\n"]
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "~~~~\n~~~\nstill code\n~~~~\nout\n\nend",
+        "streaming": false,
+        "told": ["~~~~\n~~~\nstill code\n~~~~\nout\n\nend"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "漢字の段落。\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "漢字の段落。\n\n🚀 emoj",
+        "streaming": true,
+        "told": ["漢字の段落。\n\n"]
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "漢字の段落。\n\n🚀 emoji parag",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n*",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n*",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* star t",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1310,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "reasoning",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* star two\n",
+        "streaming": true,
+        "told": ["漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n"]
+      },
+      {
+        "at": 2260,
+        "type": "reasoning",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* star two\n",
+        "streaming": false,
+        "told": ["漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* star two\n"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "漢字の段落。\n\n🚀 emo",
+        "streaming": true,
+        "told": ["漢字の段落。\n\n"]
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* sta",
+        "streaming": true,
+        "told": ["漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n"]
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* star two\n",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2810,
+        "type": "reasoning",
+        "text": "漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* star two\n",
+        "streaming": false,
+        "told": ["漢字の段落。\n\n🚀 emoji paragraph\n\n* star\n* star two\n"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "::brows",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "::browser-comp",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "::browser-complete{ti",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "::browser-complete{title=\"Do",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "::browser-complete{title=\"Done it\"}",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "::browser-complete{title=\"Done it\"}",
+        "streaming": false,
+        "told": []
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "::browser-com",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "::browser-complete{title=\"",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "::browser-complete{title=\"Done it\"}",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "::browser-complete{title=\"Done it\"}",
+        "streaming": false,
+        "told": []
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "::brows",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "::browser-comp",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "::browser-complete{ti",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "::browser-complete{title=\"Do",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "::browser-complete{title=\"Done \\\"it",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "::browser-complete{title=\"Done \\\"it",
+        "streaming": false,
+        "told": ["::browser-complete{title=\"Done \\\"it"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "::browser-com",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "::browser-complete{title=\"",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "::browser-complete{title=\"Done \\\"it",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "::browser-complete{title=\"Done \\\"it",
+        "streaming": false,
+        "told": ["::browser-complete{title=\"Done \\\"it"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "**not a",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1050,
+        "type": "reasoning",
+        "text": "**not a title*",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1100,
+        "type": "reasoning",
+        "text": "**not a title** becau",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1150,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 1160,
+        "type": "reasoning",
+        "text": "**not a title** because text",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1210,
+        "type": "reasoning",
+        "text": "**not a title** because text follow",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1260,
+        "type": "reasoning",
+        "text": "**not a title** because text follows\n\nnext",
+        "streaming": true,
+        "told": ["**not a title** because text follows\n\n"]
+      },
+      {
+        "at": 1310,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2210,
+        "type": "reasoning",
+        "text": "**not a title** because text follows\n\nnext\n\nend",
+        "streaming": true,
+        "told": ["**not a title** because text follows\n\nnext\n\n"]
+      },
+      {
+        "at": 2260,
+        "type": "reasoning",
+        "text": "**not a title** because text follows\n\nnext\n\nend",
+        "streaming": false,
+        "told": ["**not a title** because text follows\n\nnext\n\nend"]
+      }
+    ],
+    [
+      {
+        "at": 1000,
+        "type": "reasoning",
+        "text": "**not a title",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1450,
+        "type": "reasoning",
+        "text": "**not a title** because te",
+        "streaming": true,
+        "told": []
+      },
+      {
+        "at": 1900,
+        "type": "reasoning",
+        "text": "**not a title** because text follows\n\nn",
+        "streaming": true,
+        "told": ["**not a title** because text follows\n\n"]
+      },
+      {
+        "at": 2350,
+        "type": "reasoning",
+        "text": null,
+        "told": []
+      },
+      {
+        "at": 2360,
+        "type": "reasoning",
+        "text": "**not a title** because text follows\n\nnext\n\nend",
+        "streaming": true,
+        "told": ["**not a title** because text follows\n\nnext\n\n"]
+      },
+      {
+        "at": 2810,
+        "type": "reasoning",
+        "text": "**not a title** because text follows\n\nnext\n\nend",
+        "streaming": false,
+        "told": ["**not a title** because text follows\n\nnext\n\nend"]
+      }
+    ]
+  ],
+  "patches": [
+    {
+      "before": "a\nb\nc\n",
+      "after": "a\nx\nc\n",
+      "patch": "--- /a/file\n+++ /a/file\n@@ -1,3 +1,3 @@\n a\n-b\n+x\n c\n"
+    },
+    {
+      "before": "a\nb",
+      "after": "a\nb\n",
+      "patch": "--- /a/file\n+++ /a/file\n@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+b\n"
+    },
+    {
+      "before": "a\nb\n",
+      "after": "a\nb",
+      "patch": "--- /a/file\n+++ /a/file\n@@ -1,2 +1,2 @@\n a\n-b\n+b\n\\ No newline at end of file\n"
+    },
+    {
+      "before": "",
+      "after": "a\nb\n",
+      "patch": "--- /a/file\n+++ /a/file\n@@ -0,0 +1,2 @@\n+a\n+b\n"
+    },
+    {
+      "before": "a\nb\n",
+      "after": "",
+      "patch": "--- /a/file\n+++ /a/file\n@@ -1,2 +0,0 @@\n-a\n-b\n"
+    },
+    {
+      "before": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\n",
+      "after": "line 0\nline 1\nline 2\nline 3\nnew\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\n",
+      "patch": "--- /a/file\n+++ /a/file\n@@ -2,7 +2,7 @@\n line 1\n line 2\n line 3\n-line 4\n+new\n line 5\n line 6\n line 7\n"
+    },
+    {
+      "before": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\n",
+      "after": "line 0\nline 1\nline 2\nline 3\nnew\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nnew\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\n",
+      "patch": "--- /a/file\n+++ /a/file\n@@ -2,14 +2,14 @@\n line 1\n line 2\n line 3\n-line 4\n+new\n line 5\n line 6\n line 7\n line 8\n line 9\n line 10\n-line 11\n+new\n line 12\n line 13\n line 14\n"
+    },
+    {
+      "before": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\n",
+      "after": "line 0\nline 1\nline 2\nline 3\nnew\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nnew\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\n",
+      "patch": "--- /a/file\n+++ /a/file\n@@ -2,7 +2,7 @@\n line 1\n line 2\n line 3\n-line 4\n+new\n line 5\n line 6\n line 7\n@@ -10,7 +10,7 @@\n line 9\n line 10\n line 11\n-line 12\n+new\n line 13\n line 14\n line 15\n"
+    },
+    {
+      "before": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\n",
+      "after": "new\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nnew\n",
+      "patch": "--- /a/file\n+++ /a/file\n@@ -1,4 +1,4 @@\n-line 0\n+new\n line 1\n line 2\n line 3\n@@ -27,4 +27,4 @@\n line 26\n line 27\n line 28\n-line 29\n+new\n"
+    },
+    {
+      "before": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\n",
+      "after": "line 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\n",
+      "patch": "--- /a/file\n+++ /a/file\n@@ -1,6 +1,3 @@\n-line 0\n-line 1\n-line 2\n line 3\n line 4\n line 5\n@@ -18,13 +15,3 @@\n line 17\n line 18\n line 19\n-line 20\n-line 21\n-line 22\n-line 23\n-line 24\n-line 25\n-line 26\n-line 27\n-line 28\n-line 29\n"
+    },
+    {
+      "before": "one\ntwo\nthree\n",
+      "after": "zero\none\nthree\nfour\n",
+      "patch": "--- /a/file\n+++ /a/file\n@@ -1,3 +1,4 @@\n+zero\n one\n-two\n three\n+four\n"
+    }
+  ]
+}

@@ -1,0 +1,2879 @@
+{
+  "dressed": {
+    "instances": {
+      "codex": {
+        "driver": "codex",
+        "enabled": false,
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "config": {
+          "customModels": [
+            " mine ",
+            "default",
+            "auto",
+            {
+              "slug": "named",
+              "name": "Named one"
+            },
+            {
+              "slug": "able",
+              "capabilities": {
+                "optionDescriptors": [
+                  {
+                    "id": "fast",
+                    "label": "Fast",
+                    "type": "boolean",
+                    "currentValue": true
+                  }
+                ]
+              }
+            },
+            "mine"
+          ]
+        }
+      },
+      "claudeAgent": {
+        "driver": "claudeAgent",
+        "enabled": false,
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "config": {
+          "customModels": [
+            " mine ",
+            "default",
+            "auto",
+            {
+              "slug": "named",
+              "name": "Named one"
+            },
+            {
+              "slug": "able",
+              "capabilities": {
+                "optionDescriptors": [
+                  {
+                    "id": "fast",
+                    "label": "Fast",
+                    "type": "boolean",
+                    "currentValue": true
+                  }
+                ]
+              }
+            },
+            "mine"
+          ]
+        }
+      },
+      "cursor": {
+        "driver": "cursor",
+        "enabled": false,
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "config": {
+          "customModels": [
+            " mine ",
+            "default",
+            "auto",
+            {
+              "slug": "named",
+              "name": "Named one"
+            },
+            {
+              "slug": "able",
+              "capabilities": {
+                "optionDescriptors": [
+                  {
+                    "id": "fast",
+                    "label": "Fast",
+                    "type": "boolean",
+                    "currentValue": true
+                  }
+                ]
+              }
+            },
+            "mine"
+          ]
+        }
+      },
+      "fx": {
+        "driver": "fx",
+        "enabled": false,
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "config": {
+          "customModels": [
+            " mine ",
+            "default",
+            "auto",
+            {
+              "slug": "named",
+              "name": "Named one"
+            },
+            {
+              "slug": "able",
+              "capabilities": {
+                "optionDescriptors": [
+                  {
+                    "id": "fast",
+                    "label": "Fast",
+                    "type": "boolean",
+                    "currentValue": true
+                  }
+                ]
+              }
+            },
+            "mine"
+          ]
+        }
+      },
+      "opencode": {
+        "driver": "opencode",
+        "enabled": false,
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "config": {
+          "customModels": [
+            " mine ",
+            "default",
+            "auto",
+            {
+              "slug": "named",
+              "name": "Named one"
+            },
+            {
+              "slug": "able",
+              "capabilities": {
+                "optionDescriptors": [
+                  {
+                    "id": "fast",
+                    "label": "Fast",
+                    "type": "boolean",
+                    "currentValue": true
+                  }
+                ]
+              }
+            },
+            "mine"
+          ]
+        }
+      },
+      "githubCopilot": {
+        "driver": "githubCopilot",
+        "enabled": false,
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "config": {
+          "customModels": [
+            " mine ",
+            "default",
+            "auto",
+            {
+              "slug": "named",
+              "name": "Named one"
+            },
+            {
+              "slug": "able",
+              "capabilities": {
+                "optionDescriptors": [
+                  {
+                    "id": "fast",
+                    "label": "Fast",
+                    "type": "boolean",
+                    "currentValue": true
+                  }
+                ]
+              }
+            },
+            "mine"
+          ]
+        }
+      },
+      "antigravity": {
+        "driver": "antigravity",
+        "enabled": false,
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "config": {
+          "customModels": [
+            " mine ",
+            "default",
+            "auto",
+            {
+              "slug": "named",
+              "name": "Named one"
+            },
+            {
+              "slug": "able",
+              "capabilities": {
+                "optionDescriptors": [
+                  {
+                    "id": "fast",
+                    "label": "Fast",
+                    "type": "boolean",
+                    "currentValue": true
+                  }
+                ]
+              }
+            },
+            "mine"
+          ]
+        }
+      },
+      "kiro": {
+        "driver": "kiro",
+        "enabled": false,
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "config": {
+          "customModels": [
+            " mine ",
+            "default",
+            "auto",
+            {
+              "slug": "named",
+              "name": "Named one"
+            },
+            {
+              "slug": "able",
+              "capabilities": {
+                "optionDescriptors": [
+                  {
+                    "id": "fast",
+                    "label": "Fast",
+                    "type": "boolean",
+                    "currentValue": true
+                  }
+                ]
+              }
+            },
+            "mine"
+          ]
+        }
+      },
+      "pi": {
+        "driver": "pi",
+        "enabled": false,
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "config": {
+          "customModels": [
+            " mine ",
+            "default",
+            "auto",
+            {
+              "slug": "named",
+              "name": "Named one"
+            },
+            {
+              "slug": "able",
+              "capabilities": {
+                "optionDescriptors": [
+                  {
+                    "id": "fast",
+                    "label": "Fast",
+                    "type": "boolean",
+                    "currentValue": true
+                  }
+                ]
+              }
+            },
+            "mine"
+          ]
+        }
+      },
+      "muse": {
+        "driver": "muse",
+        "enabled": false,
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "config": {
+          "customModels": [
+            " mine ",
+            "default",
+            "auto",
+            {
+              "slug": "named",
+              "name": "Named one"
+            },
+            {
+              "slug": "able",
+              "capabilities": {
+                "optionDescriptors": [
+                  {
+                    "id": "fast",
+                    "label": "Fast",
+                    "type": "boolean",
+                    "currentValue": true
+                  }
+                ]
+              }
+            },
+            "mine"
+          ]
+        }
+      },
+      "acpRegistry": {
+        "driver": "acpRegistry",
+        "enabled": false,
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "config": {
+          "customModels": [
+            " mine ",
+            "default",
+            "auto",
+            {
+              "slug": "named",
+              "name": "Named one"
+            },
+            {
+              "slug": "able",
+              "capabilities": {
+                "optionDescriptors": [
+                  {
+                    "id": "fast",
+                    "label": "Fast",
+                    "type": "boolean",
+                    "currentValue": true
+                  }
+                ]
+              }
+            },
+            "mine"
+          ]
+        }
+      }
+    },
+    "snapshots": {
+      "codex": {
+        "instanceId": "codex",
+        "driver": "codex",
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "continuation": {
+          "groupKey": "codex:home:$home"
+        },
+        "showInteractionModeToggle": true,
+        "reportsContextWindow": true,
+        "investigatesCheckout": true,
+        "setup": {
+          "canAuthenticate": true,
+          "canInstall": true
+        },
+        "enabled": false,
+        "installed": false,
+        "version": null,
+        "status": "disabled",
+        "auth": {
+          "status": "unknown"
+        },
+        "checkedAt": "$now",
+        "message": "Codex is disabled in T3 Code settings.",
+        "models": [
+          {
+            "slug": "mine",
+            "name": "mine",
+            "isCustom": true,
+            "capabilities": null
+          },
+          {
+            "slug": "default",
+            "name": "default",
+            "isCustom": true,
+            "capabilities": null
+          },
+          {
+            "slug": "auto",
+            "name": "auto",
+            "isCustom": true,
+            "capabilities": null
+          },
+          {
+            "slug": "named",
+            "name": "Named one",
+            "isCustom": true,
+            "capabilities": null
+          },
+          {
+            "slug": "able",
+            "name": "able",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "fast",
+                  "label": "Fast",
+                  "type": "boolean",
+                  "currentValue": true
+                }
+              ]
+            }
+          }
+        ],
+        "slashCommands": [],
+        "skills": []
+      },
+      "claudeAgent": {
+        "instanceId": "claudeAgent",
+        "driver": "claudeAgent",
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "continuation": {
+          "groupKey": "claude:home:$home"
+        },
+        "showInteractionModeToggle": true,
+        "reportsContextWindow": true,
+        "investigatesCheckout": true,
+        "setup": {
+          "canAuthenticate": true,
+          "canInstall": true
+        },
+        "enabled": false,
+        "installed": false,
+        "version": null,
+        "status": "disabled",
+        "auth": {
+          "status": "unknown"
+        },
+        "checkedAt": "$now",
+        "message": "Claude is disabled in T3 Code settings.",
+        "models": [
+          {
+            "slug": "claude-opus-5-6",
+            "name": "Claude Opus 5.6",
+            "aliases": ["opus", "opus-5.6", "claude-opus-5.6"],
+            "isCustom": false,
+            "isDefault": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    },
+                    {
+                      "id": "ultrathink",
+                      "label": "Ultrathink"
+                    }
+                  ],
+                  "promptInjectedValues": ["ultrathink"]
+                },
+                {
+                  "id": "ultracode",
+                  "label": "Ultracode",
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "claude-sonnet-5-6",
+            "name": "Claude Sonnet 5.6",
+            "aliases": ["sonnet", "sonnet-5.6", "claude-sonnet-5.6"],
+            "isCustom": false,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    },
+                    {
+                      "id": "ultrathink",
+                      "label": "Ultrathink"
+                    }
+                  ],
+                  "promptInjectedValues": ["ultrathink"]
+                },
+                {
+                  "id": "ultracode",
+                  "label": "Ultracode",
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "claude-opus-5-5",
+            "name": "Claude Opus 5.5",
+            "aliases": ["opus-5.5", "claude-opus-5.5"],
+            "isCustom": false,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    },
+                    {
+                      "id": "ultrathink",
+                      "label": "Ultrathink"
+                    }
+                  ],
+                  "promptInjectedValues": ["ultrathink"]
+                },
+                {
+                  "id": "ultracode",
+                  "label": "Ultracode",
+                  "type": "boolean"
+                },
+                {
+                  "id": "fastMode",
+                  "label": "Fast Mode",
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "claude-sonnet-5-5",
+            "name": "Claude Sonnet 5.5",
+            "aliases": ["sonnet-5.5", "claude-sonnet-5.5"],
+            "isCustom": false,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "id": "high",
+                      "label": "High",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    },
+                    {
+                      "id": "ultrathink",
+                      "label": "Ultrathink"
+                    }
+                  ],
+                  "promptInjectedValues": ["ultrathink"]
+                },
+                {
+                  "id": "ultracode",
+                  "label": "Ultracode",
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "claude-fable-5-2",
+            "name": "Claude Fable 5.2",
+            "aliases": ["fable", "fable-5.2", "claude-fable-5.2"],
+            "isCustom": false,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    },
+                    {
+                      "id": "ultrathink",
+                      "label": "Ultrathink"
+                    }
+                  ],
+                  "promptInjectedValues": ["ultrathink"]
+                },
+                {
+                  "id": "ultracode",
+                  "label": "Ultracode",
+                  "type": "boolean"
+                },
+                {
+                  "id": "fastMode",
+                  "label": "Fast Mode",
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "claude-fable-5-1",
+            "name": "Claude Fable 5.1",
+            "aliases": ["fable-5.1", "claude-fable-5.1"],
+            "isCustom": false,
+            "isLegacy": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    },
+                    {
+                      "id": "ultrathink",
+                      "label": "Ultrathink"
+                    }
+                  ],
+                  "promptInjectedValues": ["ultrathink"]
+                },
+                {
+                  "id": "ultracode",
+                  "label": "Ultracode",
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "claude-fable-5",
+            "name": "Claude Fable 5",
+            "isCustom": false,
+            "isLegacy": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    },
+                    {
+                      "id": "ultrathink",
+                      "label": "Ultrathink"
+                    }
+                  ],
+                  "promptInjectedValues": ["ultrathink"]
+                },
+                {
+                  "id": "ultracode",
+                  "label": "Ultracode",
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "claude-opus-5",
+            "name": "Claude Opus 5",
+            "aliases": ["opus-5", "claude-opus-5.0", "claude-opus-5-0"],
+            "isCustom": false,
+            "isLegacy": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "id": "high",
+                      "label": "High",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    },
+                    {
+                      "id": "ultrathink",
+                      "label": "Ultrathink"
+                    }
+                  ],
+                  "promptInjectedValues": ["ultrathink"]
+                },
+                {
+                  "id": "ultracode",
+                  "label": "Ultracode",
+                  "type": "boolean"
+                },
+                {
+                  "id": "fastMode",
+                  "label": "Fast Mode",
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "claude-opus-4-8",
+            "name": "Claude Opus 4.8",
+            "aliases": ["opus-4.8", "claude-opus-4.8"],
+            "isCustom": false,
+            "isLegacy": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "id": "high",
+                      "label": "High",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    },
+                    {
+                      "id": "ultrathink",
+                      "label": "Ultrathink"
+                    }
+                  ],
+                  "promptInjectedValues": ["ultrathink"]
+                },
+                {
+                  "id": "ultracode",
+                  "label": "Ultracode",
+                  "type": "boolean"
+                },
+                {
+                  "id": "fastMode",
+                  "label": "Fast Mode",
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "claude-opus-4-7",
+            "name": "Claude Opus 4.7",
+            "aliases": ["opus-4.7", "claude-opus-4.7"],
+            "isCustom": false,
+            "isLegacy": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    },
+                    {
+                      "id": "ultrathink",
+                      "label": "Ultrathink"
+                    }
+                  ],
+                  "promptInjectedValues": ["ultrathink"]
+                },
+                {
+                  "id": "fastMode",
+                  "label": "Fast Mode",
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "claude-opus-4-6",
+            "name": "Claude Opus 4.6",
+            "aliases": ["opus-4.6", "claude-opus-4.6", "claude-opus-4-6-20251117"],
+            "isCustom": false,
+            "isLegacy": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "id": "high",
+                      "label": "High",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    },
+                    {
+                      "id": "ultrathink",
+                      "label": "Ultrathink"
+                    }
+                  ],
+                  "promptInjectedValues": ["ultrathink"]
+                },
+                {
+                  "id": "fastMode",
+                  "label": "Fast Mode",
+                  "type": "boolean"
+                },
+                {
+                  "id": "contextWindow",
+                  "label": "Context Window",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "200k",
+                      "label": "200k"
+                    },
+                    {
+                      "id": "1m",
+                      "label": "1M",
+                      "isDefault": true
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "slug": "claude-opus-4-5",
+            "name": "Claude Opus 4.5",
+            "isCustom": false,
+            "isLegacy": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "id": "high",
+                      "label": "High",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    }
+                  ]
+                },
+                {
+                  "id": "fastMode",
+                  "label": "Fast Mode",
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "claude-sonnet-5",
+            "name": "Claude Sonnet 5",
+            "aliases": ["sonnet-5", "claude-sonnet-5.0", "claude-sonnet-5-0"],
+            "isCustom": false,
+            "isLegacy": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "id": "high",
+                      "label": "High",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    },
+                    {
+                      "id": "ultrathink",
+                      "label": "Ultrathink"
+                    }
+                  ],
+                  "promptInjectedValues": ["ultrathink"]
+                }
+              ]
+            }
+          },
+          {
+            "slug": "claude-sonnet-4-6",
+            "name": "Claude Sonnet 4.6",
+            "aliases": ["sonnet-4.6", "claude-sonnet-4.6", "claude-sonnet-4-6-20251117"],
+            "isCustom": false,
+            "isLegacy": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "id": "high",
+                      "label": "High",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    },
+                    {
+                      "id": "ultrathink",
+                      "label": "Ultrathink"
+                    }
+                  ],
+                  "promptInjectedValues": ["ultrathink"]
+                },
+                {
+                  "id": "contextWindow",
+                  "label": "Context Window",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "200k",
+                      "label": "200k",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "1m",
+                      "label": "1M"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "slug": "claude-haiku-5-5",
+            "name": "Claude Haiku 5.5",
+            "aliases": ["haiku", "haiku-5.5", "claude-haiku-5.5"],
+            "isCustom": false,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    },
+                    {
+                      "id": "ultrathink",
+                      "label": "Ultrathink"
+                    }
+                  ],
+                  "promptInjectedValues": ["ultrathink"]
+                },
+                {
+                  "id": "ultracode",
+                  "label": "Ultracode",
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "claude-haiku-4-5",
+            "name": "Claude Haiku 4.5",
+            "aliases": ["haiku-4.5", "claude-haiku-4.5", "claude-haiku-4-5-20251001"],
+            "isCustom": false,
+            "isLegacy": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "thinking",
+                  "label": "Thinking",
+                  "type": "boolean",
+                  "currentValue": true
+                }
+              ]
+            }
+          },
+          {
+            "slug": "mine",
+            "name": "mine",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "default",
+            "name": "default",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "auto",
+            "name": "auto",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "named",
+            "name": "Named one",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "able",
+            "name": "able",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "fast",
+                  "label": "Fast",
+                  "type": "boolean",
+                  "currentValue": true
+                }
+              ]
+            }
+          }
+        ],
+        "slashCommands": [],
+        "skills": []
+      },
+      "cursor": {
+        "instanceId": "cursor",
+        "driver": "cursor",
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "continuation": {
+          "groupKey": "cursor:instance:cursor"
+        },
+        "showInteractionModeToggle": true,
+        "supportsConversationRollback": true,
+        "investigatesCheckout": false,
+        "setup": {
+          "canAuthenticate": true,
+          "canInstall": false
+        },
+        "enabled": false,
+        "installed": false,
+        "version": null,
+        "status": "disabled",
+        "auth": {
+          "status": "unknown",
+          "canLogout": true
+        },
+        "checkedAt": "$now",
+        "message": "Grok Build is disabled in T3 Code settings.",
+        "models": [
+          {
+            "slug": "mine",
+            "name": "mine",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "default",
+            "name": "default",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "auto",
+            "name": "auto",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "named",
+            "name": "Named one",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "able",
+            "name": "able",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "fast",
+                  "label": "Fast",
+                  "type": "boolean",
+                  "currentValue": true
+                }
+              ]
+            }
+          }
+        ],
+        "slashCommands": [],
+        "skills": []
+      },
+      "fx": {
+        "instanceId": "fx",
+        "driver": "fx",
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "continuation": {
+          "groupKey": "fx:instance:fx"
+        },
+        "showInteractionModeToggle": false,
+        "supportedRuntimeModes": ["approval-required", "auto"],
+        "supportsTextGeneration": false,
+        "investigatesCheckout": false,
+        "setup": {
+          "canAuthenticate": false,
+          "canInstall": false
+        },
+        "enabled": false,
+        "installed": false,
+        "version": null,
+        "status": "disabled",
+        "auth": {
+          "status": "unknown"
+        },
+        "checkedAt": "$now",
+        "message": "fx is disabled in T3 Code settings.",
+        "models": [
+          {
+            "slug": "default",
+            "name": "Default",
+            "isCustom": false,
+            "isDefault": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Effort",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "auto",
+                      "label": "Auto"
+                    },
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "slug": "mine",
+            "name": "mine",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Effort",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "auto",
+                      "label": "Auto"
+                    },
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "slug": "auto",
+            "name": "auto",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Effort",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "auto",
+                      "label": "Auto"
+                    },
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "slug": "named",
+            "name": "Named one",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Effort",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "auto",
+                      "label": "Auto"
+                    },
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "slug": "able",
+            "name": "able",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "fast",
+                  "label": "Fast",
+                  "type": "boolean",
+                  "currentValue": true
+                }
+              ]
+            }
+          }
+        ],
+        "slashCommands": [],
+        "skills": [],
+        "versionAdvisory": {
+          "status": "unknown",
+          "currentVersion": null,
+          "latestVersion": null,
+          "updateCommand": null,
+          "canUpdate": false,
+          "canInstallVersion": false,
+          "checkedAt": "$now",
+          "message": null
+        }
+      },
+      "opencode": {
+        "instanceId": "opencode",
+        "driver": "opencode",
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "continuation": {
+          "groupKey": "opencode:instance:opencode"
+        },
+        "showInteractionModeToggle": false,
+        "investigatesCheckout": false,
+        "setup": {
+          "canAuthenticate": false,
+          "canInstall": false
+        },
+        "enabled": false,
+        "installed": false,
+        "version": null,
+        "status": "disabled",
+        "auth": {
+          "status": "unknown"
+        },
+        "checkedAt": "$now",
+        "message": "OpenCode is disabled in T3 Code settings.",
+        "models": [
+          {
+            "slug": "mine",
+            "name": "mine",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "variant",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    }
+                  ],
+                  "currentValue": "medium"
+                },
+                {
+                  "id": "agent",
+                  "label": "Agent",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "build",
+                      "label": "Build",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "plan",
+                      "label": "Plan"
+                    }
+                  ],
+                  "currentValue": "build"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "default",
+            "name": "default",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "variant",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    }
+                  ],
+                  "currentValue": "medium"
+                },
+                {
+                  "id": "agent",
+                  "label": "Agent",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "build",
+                      "label": "Build",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "plan",
+                      "label": "Plan"
+                    }
+                  ],
+                  "currentValue": "build"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "auto",
+            "name": "auto",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "variant",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    }
+                  ],
+                  "currentValue": "medium"
+                },
+                {
+                  "id": "agent",
+                  "label": "Agent",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "build",
+                      "label": "Build",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "plan",
+                      "label": "Plan"
+                    }
+                  ],
+                  "currentValue": "build"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "named",
+            "name": "Named one",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "variant",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "high",
+                      "label": "High"
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    }
+                  ],
+                  "currentValue": "medium"
+                },
+                {
+                  "id": "agent",
+                  "label": "Agent",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "build",
+                      "label": "Build",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "plan",
+                      "label": "Plan"
+                    }
+                  ],
+                  "currentValue": "build"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "able",
+            "name": "able",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "fast",
+                  "label": "Fast",
+                  "type": "boolean",
+                  "currentValue": true
+                }
+              ]
+            }
+          }
+        ],
+        "slashCommands": [],
+        "skills": [],
+        "usageLimits": {
+          "checkedAt": "$now",
+          "windows": [],
+          "needsUsageAccess": true
+        }
+      },
+      "githubCopilot": {
+        "instanceId": "githubCopilot",
+        "driver": "githubCopilot",
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "continuation": {
+          "groupKey": "githubCopilot:instance:githubCopilot"
+        },
+        "showInteractionModeToggle": true,
+        "reportsContextWindow": true,
+        "supportedRuntimeModes": ["approval-required", "auto-accept-edits", "auto", "full-access"],
+        "investigatesCheckout": false,
+        "setup": {
+          "canAuthenticate": true,
+          "canInstall": false
+        },
+        "enabled": false,
+        "installed": false,
+        "version": null,
+        "status": "disabled",
+        "auth": {
+          "status": "unknown"
+        },
+        "checkedAt": "$now",
+        "message": "GitHub Copilot is disabled in T3 Code settings.",
+        "models": [
+          {
+            "slug": "auto",
+            "name": "Auto",
+            "isCustom": false,
+            "isDefault": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "mine",
+            "name": "mine",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "default",
+            "name": "default",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "named",
+            "name": "Named one",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "able",
+            "name": "able",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "fast",
+                  "label": "Fast",
+                  "type": "boolean",
+                  "currentValue": true
+                }
+              ]
+            }
+          }
+        ],
+        "slashCommands": [],
+        "skills": []
+      },
+      "antigravity": {
+        "instanceId": "antigravity",
+        "driver": "antigravity",
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "continuation": {
+          "groupKey": "antigravity:instance:antigravity"
+        },
+        "showInteractionModeToggle": false,
+        "supportedRuntimeModes": ["approval-required", "auto-accept-edits", "full-access"],
+        "supportsConversationRollback": true,
+        "supportsTextGeneration": false,
+        "investigatesCheckout": false,
+        "setup": {
+          "canAuthenticate": true,
+          "canInstall": true
+        },
+        "enabled": false,
+        "installed": false,
+        "version": null,
+        "status": "disabled",
+        "auth": {
+          "status": "unknown",
+          "type": "oauth-personal"
+        },
+        "checkedAt": "$now",
+        "message": "Antigravity is disabled in T3 Code settings.",
+        "models": [],
+        "slashCommands": [],
+        "skills": [],
+        "workspaceSnapshots": []
+      },
+      "kiro": {
+        "instanceId": "kiro",
+        "driver": "kiro",
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "continuation": {
+          "groupKey": "kiro:instance:kiro"
+        },
+        "showInteractionModeToggle": false,
+        "supportedRuntimeModes": ["approval-required", "full-access"],
+        "supportsTextGeneration": false,
+        "investigatesCheckout": false,
+        "setup": {
+          "canAuthenticate": false,
+          "canInstall": false
+        },
+        "enabled": false,
+        "installed": false,
+        "version": null,
+        "status": "disabled",
+        "auth": {
+          "status": "unknown"
+        },
+        "checkedAt": "$now",
+        "message": "Kiro is disabled in T3 Code settings.",
+        "models": [
+          {
+            "slug": "default",
+            "name": "Kiro default",
+            "isCustom": false,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "mine",
+            "name": "mine",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "auto",
+            "name": "auto",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "named",
+            "name": "Named one",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "able",
+            "name": "able",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "fast",
+                  "label": "Fast",
+                  "type": "boolean",
+                  "currentValue": true
+                }
+              ]
+            }
+          }
+        ],
+        "slashCommands": [
+          {
+            "name": "compact",
+            "description": "Summarize the conversation and reduce context usage"
+          }
+        ],
+        "skills": [],
+        "versionAdvisory": {
+          "status": "unknown",
+          "currentVersion": null,
+          "latestVersion": null,
+          "updateCommand": null,
+          "canUpdate": false,
+          "canInstallVersion": false,
+          "checkedAt": "$now",
+          "message": null
+        }
+      },
+      "pi": {
+        "instanceId": "pi",
+        "driver": "pi",
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "continuation": {
+          "groupKey": "pi:instance:pi"
+        },
+        "showInteractionModeToggle": false,
+        "reportsContextWindow": true,
+        "supportedRuntimeModes": ["approval-required", "auto-accept-edits", "full-access"],
+        "investigatesCheckout": false,
+        "setup": {
+          "canAuthenticate": false,
+          "canInstall": false
+        },
+        "enabled": false,
+        "installed": false,
+        "version": null,
+        "status": "disabled",
+        "auth": {
+          "status": "unknown"
+        },
+        "checkedAt": "$now",
+        "message": "Pi is disabled in T3 Code settings.",
+        "models": [
+          {
+            "slug": "default",
+            "name": "Pi default",
+            "isCustom": false,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "mine",
+            "name": "mine",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "auto",
+            "name": "auto",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "named",
+            "name": "Named one",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "able",
+            "name": "able",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "fast",
+                  "label": "Fast",
+                  "type": "boolean",
+                  "currentValue": true
+                }
+              ]
+            }
+          }
+        ],
+        "slashCommands": [],
+        "skills": []
+      },
+      "muse": {
+        "instanceId": "muse",
+        "driver": "muse",
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "continuation": {
+          "groupKey": "muse:instance:muse"
+        },
+        "showInteractionModeToggle": false,
+        "reportsContextWindow": true,
+        "supportedRuntimeModes": ["approval-required", "auto", "full-access"],
+        "investigatesCheckout": false,
+        "setup": {
+          "canAuthenticate": false,
+          "canInstall": false
+        },
+        "enabled": false,
+        "installed": false,
+        "version": null,
+        "status": "disabled",
+        "auth": {
+          "status": "unknown"
+        },
+        "checkedAt": "$now",
+        "message": "Muse Code is disabled in T3 Code settings.",
+        "models": [
+          {
+            "slug": "mine",
+            "name": "mine",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "reasoningEffort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "id": "high",
+                      "label": "High",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    }
+                  ],
+                  "currentValue": "high"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "default",
+            "name": "default",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "reasoningEffort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "id": "high",
+                      "label": "High",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    }
+                  ],
+                  "currentValue": "high"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "auto",
+            "name": "auto",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "reasoningEffort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "id": "high",
+                      "label": "High",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    }
+                  ],
+                  "currentValue": "high"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "named",
+            "name": "Named one",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "reasoningEffort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    {
+                      "id": "low",
+                      "label": "Low"
+                    },
+                    {
+                      "id": "medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "id": "high",
+                      "label": "High",
+                      "isDefault": true
+                    },
+                    {
+                      "id": "xhigh",
+                      "label": "Extra High"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max"
+                    }
+                  ],
+                  "currentValue": "high"
+                }
+              ]
+            }
+          },
+          {
+            "slug": "able",
+            "name": "able",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "fast",
+                  "label": "Fast",
+                  "type": "boolean",
+                  "currentValue": true
+                }
+              ]
+            }
+          }
+        ],
+        "slashCommands": [],
+        "skills": []
+      },
+      "acpRegistry": {
+        "instanceId": "acpRegistry",
+        "driver": "acpRegistry",
+        "displayName": "Mine",
+        "accentColor": "#123456",
+        "continuation": {
+          "groupKey": "acpRegistry:instance:acpRegistry"
+        },
+        "investigatesCheckout": false,
+        "setup": {
+          "canAuthenticate": false,
+          "canInstall": false
+        },
+        "enabled": false,
+        "installed": false,
+        "version": null,
+        "status": "disabled",
+        "auth": {
+          "status": "unknown",
+          "canLogout": false
+        },
+        "checkedAt": "$now",
+        "message": "ACP Registry is disabled in T3 Code settings.",
+        "models": [
+          {
+            "slug": "default",
+            "name": "Default",
+            "isCustom": false,
+            "isDefault": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "mine",
+            "name": "mine",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "auto",
+            "name": "auto",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "named",
+            "name": "Named one",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": []
+            }
+          },
+          {
+            "slug": "able",
+            "name": "able",
+            "isCustom": true,
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "fast",
+                  "label": "Fast",
+                  "type": "boolean",
+                  "currentValue": true
+                }
+              ]
+            }
+          }
+        ],
+        "slashCommands": [],
+        "skills": []
+      }
+    }
+  },
+  "unknown": {
+    "instances": {
+      "grok": {
+        "driver": "grok"
+      },
+      "other": {
+        "driver": "other",
+        "displayName": "Other",
+        "accentColor": "#123456"
+      }
+    },
+    "snapshots": {
+      "grok": {
+        "instanceId": "grok",
+        "driver": "grok",
+        "displayName": "Grok Build (legacy ACP)",
+        "enabled": false,
+        "installed": false,
+        "version": null,
+        "status": "disabled",
+        "auth": {
+          "status": "unknown"
+        },
+        "checkedAt": "$now",
+        "message": "The legacy Grok Build ACP integration was retired. You can read existing threads and start new work with Grok Build.",
+        "availability": "unavailable",
+        "unavailableReason": "The legacy Grok Build ACP integration was retired. You can read existing threads and start new work with Grok Build.",
+        "models": [],
+        "slashCommands": [],
+        "skills": []
+      },
+      "other": {
+        "instanceId": "other",
+        "driver": "other",
+        "displayName": "Other",
+        "accentColor": "#123456",
+        "enabled": false,
+        "installed": false,
+        "version": null,
+        "status": "disabled",
+        "auth": {
+          "status": "unknown"
+        },
+        "checkedAt": "$now",
+        "message": "Driver 'other' is not registered in this build.",
+        "availability": "unavailable",
+        "unavailableReason": "Driver 'other' is not registered in this build.",
+        "models": [],
+        "slashCommands": [],
+        "skills": []
+      }
+    }
+  },
+  "local": {
+    "missing": {
+      "instanceId": "devReplay",
+      "driver": "acpRegistry",
+      "displayName": "Replay (dev)",
+      "continuation": {
+        "groupKey": "acpRegistry:instance:devReplay"
+      },
+      "investigatesCheckout": false,
+      "setup": {
+        "canAuthenticate": false,
+        "canInstall": false
+      },
+      "enabled": true,
+      "installed": false,
+      "version": null,
+      "status": "error",
+      "auth": {
+        "status": "unknown",
+        "canLogout": false
+      },
+      "checkedAt": "$now",
+      "message": "Local ACP executable is not available on this environment's PATH.",
+      "models": [
+        {
+          "slug": "default",
+          "name": "Default",
+          "isCustom": false,
+          "isDefault": true,
+          "capabilities": {
+            "optionDescriptors": []
+          }
+        }
+      ],
+      "slashCommands": [],
+      "skills": []
+    },
+    "noSession": {
+      "instanceId": "devReplay",
+      "driver": "acpRegistry",
+      "displayName": "Replay (dev)",
+      "continuation": {
+        "groupKey": "acpRegistry:instance:devReplay"
+      },
+      "investigatesCheckout": false,
+      "setup": {
+        "canAuthenticate": false,
+        "canInstall": false
+      },
+      "enabled": true,
+      "installed": true,
+      "version": null,
+      "status": "warning",
+      "auth": {
+        "status": "unknown",
+        "canLogout": false
+      },
+      "checkedAt": "$now",
+      "message": "The ACP agent could not create a test session.",
+      "models": [
+        {
+          "slug": "default",
+          "name": "Default",
+          "isCustom": false,
+          "isDefault": true,
+          "capabilities": {
+            "optionDescriptors": []
+          }
+        }
+      ],
+      "slashCommands": [],
+      "skills": []
+    },
+    "noSignIn": {
+      "instanceId": "devReplay",
+      "driver": "acpRegistry",
+      "displayName": "Replay (dev)",
+      "continuation": {
+        "groupKey": "acpRegistry:instance:devReplay"
+      },
+      "investigatesCheckout": false,
+      "setup": {
+        "canAuthenticate": false,
+        "canInstall": false
+      },
+      "enabled": true,
+      "installed": true,
+      "version": null,
+      "status": "warning",
+      "auth": {
+        "status": "unauthenticated",
+        "canLogout": false
+      },
+      "checkedAt": "$now",
+      "message": "The ACP agent could not complete authentication.",
+      "models": [
+        {
+          "slug": "default",
+          "name": "Default",
+          "isCustom": false,
+          "isDefault": true,
+          "capabilities": {
+            "optionDescriptors": []
+          }
+        }
+      ],
+      "slashCommands": [],
+      "skills": []
+    },
+    "tooSlow": {
+      "instanceId": "devReplay",
+      "driver": "acpRegistry",
+      "displayName": "Replay (dev)",
+      "continuation": {
+        "groupKey": "acpRegistry:instance:devReplay"
+      },
+      "investigatesCheckout": false,
+      "setup": {
+        "canAuthenticate": false,
+        "canInstall": false
+      },
+      "enabled": true,
+      "installed": true,
+      "version": null,
+      "status": "warning",
+      "auth": {
+        "status": "unknown",
+        "canLogout": false
+      },
+      "checkedAt": "$now",
+      "message": "The ACP agent did not create a test session within $seconds seconds. Agent startup may be slow; this check retries on the next provider refresh.",
+      "models": [
+        {
+          "slug": "default",
+          "name": "Default",
+          "isCustom": false,
+          "isDefault": true,
+          "capabilities": {
+            "optionDescriptors": []
+          }
+        }
+      ],
+      "slashCommands": [],
+      "skills": []
+    },
+    "probed": [
+      {
+        "agent": {
+          "initialized": {
+            "protocolVersion": 1,
+            "agentCapabilities": {
+              "loadSession": true,
+              "promptCapabilities": {
+                "audio": true
+              }
+            },
+            "authMethods": [],
+            "agentInfo": {
+              "name": "agent",
+              "version": " 1 "
+            }
+          },
+          "session": {
+            "models": {
+              "currentModelId": "b",
+              "availableModels": [
+                {
+                  "modelId": "a",
+                  "name": "A"
+                },
+                {
+                  "modelId": "b",
+                  "name": " B  b "
+                },
+                {
+                  "modelId": "a",
+                  "name": "Again"
+                }
+              ]
+            }
+          }
+        },
+        "customModels": [],
+        "snapshot": {
+          "instanceId": "devReplay",
+          "driver": "acpRegistry",
+          "displayName": "Replay (dev)",
+          "continuation": {
+            "groupKey": "acpRegistry:instance:devReplay"
+          },
+          "investigatesCheckout": false,
+          "setup": {
+            "canAuthenticate": false,
+            "canInstall": false
+          },
+          "nativeSessions": {
+            "canList": false,
+            "canLoad": true,
+            "canResume": false,
+            "canDelete": false
+          },
+          "configurableProviders": false,
+          "enabled": true,
+          "installed": true,
+          "version": "1",
+          "status": "ready",
+          "auth": {
+            "status": "unknown",
+            "canLogout": false
+          },
+          "checkedAt": "$now",
+          "models": [
+            {
+              "slug": "a",
+              "name": "A",
+              "isCustom": false,
+              "supportsAudioInput": true,
+              "capabilities": {
+                "optionDescriptors": []
+              }
+            },
+            {
+              "slug": "b",
+              "name": "B  b",
+              "isCustom": false,
+              "isDefault": true,
+              "supportsAudioInput": true,
+              "capabilities": {
+                "optionDescriptors": []
+              }
+            }
+          ],
+          "slashCommands": [],
+          "skills": []
+        }
+      },
+      {
+        "agent": {
+          "initialized": {
+            "protocolVersion": 1,
+            "agentCapabilities": {
+              "loadSession": true,
+              "promptCapabilities": {
+                "audio": true
+              }
+            },
+            "authMethods": [],
+            "agentInfo": {
+              "name": "agent",
+              "version": " 1 "
+            }
+          },
+          "session": {
+            "models": {
+              "currentModelId": "b",
+              "availableModels": [
+                {
+                  "modelId": "a",
+                  "name": "A"
+                },
+                {
+                  "modelId": "b",
+                  "name": " B  b "
+                },
+                {
+                  "modelId": "a",
+                  "name": "Again"
+                }
+              ]
+            }
+          }
+        },
+        "customModels": [
+          " mine ",
+          "default",
+          "auto",
+          {
+            "slug": "named",
+            "name": "Named one"
+          },
+          {
+            "slug": "able",
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "fast",
+                  "label": "Fast",
+                  "type": "boolean",
+                  "currentValue": true
+                }
+              ]
+            }
+          },
+          "mine"
+        ],
+        "snapshot": {
+          "instanceId": "devReplay",
+          "driver": "acpRegistry",
+          "displayName": "Replay (dev)",
+          "continuation": {
+            "groupKey": "acpRegistry:instance:devReplay"
+          },
+          "investigatesCheckout": false,
+          "setup": {
+            "canAuthenticate": false,
+            "canInstall": false
+          },
+          "nativeSessions": {
+            "canList": false,
+            "canLoad": true,
+            "canResume": false,
+            "canDelete": false
+          },
+          "configurableProviders": false,
+          "enabled": true,
+          "installed": true,
+          "version": "1",
+          "status": "ready",
+          "auth": {
+            "status": "unknown",
+            "canLogout": false
+          },
+          "checkedAt": "$now",
+          "models": [
+            {
+              "slug": "a",
+              "name": "A",
+              "isCustom": false,
+              "supportsAudioInput": true,
+              "capabilities": {
+                "optionDescriptors": []
+              }
+            },
+            {
+              "slug": "b",
+              "name": "B  b",
+              "isCustom": false,
+              "isDefault": true,
+              "supportsAudioInput": true,
+              "capabilities": {
+                "optionDescriptors": []
+              }
+            },
+            {
+              "slug": "mine",
+              "name": "mine",
+              "isCustom": true,
+              "supportsAudioInput": true,
+              "capabilities": {
+                "optionDescriptors": []
+              }
+            },
+            {
+              "slug": "default",
+              "name": "default",
+              "isCustom": true,
+              "supportsAudioInput": true,
+              "capabilities": {
+                "optionDescriptors": []
+              }
+            },
+            {
+              "slug": "auto",
+              "name": "auto",
+              "isCustom": true,
+              "supportsAudioInput": true,
+              "capabilities": {
+                "optionDescriptors": []
+              }
+            },
+            {
+              "slug": "named",
+              "name": "Named one",
+              "isCustom": true,
+              "supportsAudioInput": true,
+              "capabilities": {
+                "optionDescriptors": []
+              }
+            },
+            {
+              "slug": "able",
+              "name": "able",
+              "isCustom": true,
+              "supportsAudioInput": true,
+              "capabilities": {
+                "optionDescriptors": [
+                  {
+                    "id": "fast",
+                    "label": "Fast",
+                    "type": "boolean",
+                    "currentValue": true
+                  }
+                ]
+              }
+            }
+          ],
+          "slashCommands": [],
+          "skills": []
+        }
+      },
+      {
+        "agent": {
+          "initialized": {
+            "protocolVersion": 1,
+            "agentCapabilities": {}
+          },
+          "session": {}
+        },
+        "customModels": ["mine"],
+        "snapshot": {
+          "instanceId": "devReplay",
+          "driver": "acpRegistry",
+          "displayName": "Replay (dev)",
+          "continuation": {
+            "groupKey": "acpRegistry:instance:devReplay"
+          },
+          "investigatesCheckout": false,
+          "setup": {
+            "canAuthenticate": false,
+            "canInstall": false
+          },
+          "nativeSessions": {
+            "canList": false,
+            "canLoad": false,
+            "canResume": false,
+            "canDelete": false
+          },
+          "configurableProviders": false,
+          "enabled": true,
+          "installed": true,
+          "version": null,
+          "status": "ready",
+          "auth": {
+            "status": "unknown",
+            "canLogout": false
+          },
+          "checkedAt": "$now",
+          "models": [
+            {
+              "slug": "default",
+              "name": "Default",
+              "isCustom": false,
+              "isDefault": true,
+              "capabilities": {
+                "optionDescriptors": []
+              }
+            },
+            {
+              "slug": "mine",
+              "name": "mine",
+              "isCustom": true,
+              "capabilities": {
+                "optionDescriptors": []
+              }
+            }
+          ],
+          "slashCommands": [],
+          "skills": []
+        }
+      }
+    ]
+  }
+}

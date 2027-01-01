@@ -25,6 +25,7 @@ use serde_json::{Map, Value};
 
 pub use client::{CLIENT_CAPABILITIES_QUERY_PARAM, SettingsClient, difference, sparse};
 pub use codec::{keybinding_entries, keybinding_rule, payload};
+pub use providers::is_enabled;
 pub use store::{SettingsError, SettingsStore};
 
 pub(crate) type Document = Map<String, Value>;

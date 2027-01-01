@@ -315,6 +315,10 @@ CREATE TABLE orchestration_v2_turn_item_positions (
       PRIMARY KEY (thread_id, turn_item_id),
       UNIQUE (thread_id, ordinal)
     );
+CREATE TABLE pending_settle_scripts (
+      thread_id TEXT PRIMARY KEY,
+      settled_at TEXT NOT NULL
+    );
 CREATE TABLE projection_projects (
       project_id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
