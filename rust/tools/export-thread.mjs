@@ -249,6 +249,9 @@ export async function recordCodecs({ effect, load }) {
     const type = fields.type.literal;
     if (PORTED_COMMANDS.includes(type)) roots[`command:${type}`] = walk(ast);
   }
+  roots["command:orchestration.launchThread"] = walk(
+    contracts.OrchestrationV2ThreadLaunchInput.ast,
+  );
   const eventFields = Object.keys(first.fields).filter((name) => name !== "payload");
   return { roots, nodes, events, eventFields };
 }

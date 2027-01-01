@@ -228,6 +228,7 @@ fn create_worktree(local: &Arc<Local>, sent: &Value) -> UnaryResult {
         path: sent["path"].as_str(),
         folder: &folder,
         submodules: submodules.as_str(),
+        progress: None,
     });
     let made = made.map_err(failed)?;
     if let (Some(branch), Some(_)) = (sent["newRefName"].as_str(), sent["baseRefName"].as_str()) {

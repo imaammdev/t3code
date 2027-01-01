@@ -46,14 +46,26 @@
     "command:thread.issue.unlink": 1373,
     "command:thread.runtime-mode.set": 1375,
     "command:thread.interaction-mode.set": 1377,
-    "command:message.dispatch": 1379,
-    "command:run.interrupt": 1407,
-    "command:queue.resume": 1409,
-    "command:queued-run.cancel": 1411,
-    "command:runtime-request.respond": 1413,
-    "command:project.create": 1418,
-    "command:project.update": 1436,
-    "command:project.delete": 1457
+    "command:thread.model-selection.set": 1379,
+    "command:provider-session.detach": 1381,
+    "command:message.dispatch": 1383,
+    "command:prepared-run.release": 1411,
+    "command:prepared-run.progress": 1413,
+    "command:prepared-run.fail": 1418,
+    "command:prepared-run.retry": 1420,
+    "command:run.interrupt": 1422,
+    "command:queued-message.promote-to-steer": 1424,
+    "command:queue.resume": 1426,
+    "command:queued-run.start": 1428,
+    "command:queued-run.reorder": 1430,
+    "command:queued-run.cancel": 1433,
+    "command:queued-run.edit": 1435,
+    "command:runtime-request.respond": 1439,
+    "command:thread.user-input.dismiss": 1444,
+    "command:project.create": 1446,
+    "command:project.update": 1464,
+    "command:project.delete": 1485,
+    "command:orchestration.launchThread": 1489
   },
   "nodes": [
     {
@@ -4416,6 +4428,25 @@
     {
       "fields": [
         ["type", 1380, 0],
+        ["commandId", 11, 0],
+        ["threadId", 11, 0],
+        ["modelSelection", 13, 0]
+      ]
+    },
+    { "is": "thread.model-selection.set" },
+    {
+      "fields": [
+        ["type", 1382, 0],
+        ["commandId", 11, 0],
+        ["threadId", 11, 0],
+        ["providerSessionId", 11, 0],
+        ["reason", 92, 1]
+      ]
+    },
+    { "is": "provider-session.detach" },
+    {
+      "fields": [
+        ["type", 1384, 0],
         ["notification", 716, 1],
         ["guestMessageId", 41, 1],
         ["createdBy", 1, 0],
@@ -4425,84 +4456,125 @@
         ["linkedSender", 763, 1],
         ["idleCompaction", 765, 1],
         ["freshContext", 48, 1],
-        ["outputSchema", 1381, 1],
+        ["outputSchema", 1385, 1],
         ["commandId", 11, 0],
         ["threadId", 11, 0],
         ["messageId", 11, 0],
         ["text", 49, 0],
         ["context", 775, 1],
-        ["attachments", 1383, 0],
+        ["attachments", 1387, 0],
         ["titleSeed", 41, 1],
         ["modelSelection", 484, 1],
-        ["sourcePlanRef", 1384, 1],
+        ["sourcePlanRef", 1388, 1],
         ["restartContinuationOfRunId", 41, 1],
         ["usageLimitContinuationOfRunId", 41, 1],
         ["manualContinuationOfRunId", 41, 1],
         ["steerFollowUpOfRunId", 41, 1],
         ["steerFollowUpAfterRunOrdinal", 66, 1],
         ["usageLimitRecoveryRequestId", 41, 1],
-        ["deliveryIntent", 1386, 1],
-        ["explicitQueue", 1391, 1],
-        ["delegatedCompletion", 1393, 1],
-        ["dispatchMode", 1396, 0]
+        ["deliveryIntent", 1390, 1],
+        ["explicitQueue", 1395, 1],
+        ["delegatedCompletion", 1397, 1],
+        ["dispatchMode", 1400, 0]
       ]
     },
     { "is": "message.dispatch" },
-    { "any": [1382] },
+    { "any": [1386] },
     { "fields": [], "values": 410 },
     { "items": 209 },
-    { "any": [1385] },
+    { "any": [1389] },
     {
       "fields": [
         ["threadId", 11, 0],
         ["planId", 11, 0]
       ]
     },
-    { "any": [1387] },
-    { "any": [1388, 1389, 1390] },
+    { "any": [1391] },
+    { "any": [1392, 1393, 1394] },
     { "is": "auto" },
     { "is": "steer" },
     { "is": "restart" },
-    { "any": [1392] },
+    { "any": [1396] },
     { "is": true },
-    { "any": [1394] },
+    { "any": [1398] },
     {
       "fields": [
         ["parentRunId", 11, 0],
         ["generation", 37, 0],
-        ["taskIds", 1395, 0]
+        ["taskIds", 1399, 0]
       ]
     },
     { "items": 11 },
-    { "any": [1397, 1399, 1401, 1403, 1405] },
+    { "any": [1401, 1403, 1405, 1407, 1409] },
     {
       "fields": [
-        ["type", 1398, 0],
+        ["type", 1402, 0],
         ["workspaceStrategy", 396, 1]
       ]
     },
     { "is": "defer_start" },
     {
       "fields": [
-        ["type", 1400, 0],
+        ["type", 1404, 0],
         ["targetRunId", 11, 0]
       ]
     },
     { "is": "steer_active" },
     {
       "fields": [
-        ["type", 1402, 0],
+        ["type", 1406, 0],
         ["targetRunId", 11, 0]
       ]
     },
     { "is": "restart_active" },
-    { "fields": [["type", 1404, 0]] },
+    { "fields": [["type", 1408, 0]] },
     { "is": "queue_after_active" },
-    { "fields": [["type", 1406, 0]] },
+    { "fields": [["type", 1410, 0]] },
     { "is": "start_immediately" },
     {
       "fields": [
-        ["type", 1408, 0],
+        ["type", 1412, 0],
+        ["commandId", 11, 0],
+        ["threadId", 11, 0],
+        ["runId", 11, 0]
+      ]
+    },
+    { "is": "prepared-run.release" },
+    {
+      "fields": [
+        ["type", 1414, 0],
+        ["commandId", 11, 0],
+        ["threadId", 11, 0],
+        ["runId", 11, 0],
+        ["phase", 1415, 0]
+      ]
+    },
+    { "is": "prepared-run.progress" },
+    { "any": [1416, 1417] },
+    { "is": "worktree" },
+    { "is": "setup" },
+    {
+      "fields": [
+        ["type", 1419, 0],
+        ["commandId", 11, 0],
+        ["threadId", 11, 0],
+        ["runId", 11, 0],
+        ["failure", 1065, 0]
+      ]
+    },
+    { "is": "prepared-run.fail" },
+    {
+      "fields": [
+        ["type", 1421, 0],
+        ["commandId", 11, 0],
+        ["threadId", 11, 0],
+        ["runId", 11, 0]
+      ]
+    },
+    { "is": "prepared-run.retry" },
+    {
+      "fields": [
+        ["type", 1423, 0],
         ["commandId", 11, 0],
         ["threadId", 11, 0],
         ["runId", 11, 0],
@@ -4514,7 +4586,18 @@
     { "is": "run.interrupt" },
     {
       "fields": [
-        ["type", 1410, 0],
+        ["type", 1425, 0],
+        ["commandId", 11, 0],
+        ["threadId", 11, 0],
+        ["queuedRunId", 11, 0],
+        ["targetRunId", 11, 0],
+        ["unattended", 48, 1]
+      ]
+    },
+    { "is": "queued-message.promote-to-steer" },
+    {
+      "fields": [
+        ["type", 1427, 0],
         ["commandId", 11, 0],
         ["threadId", 11, 0]
       ]
@@ -4522,7 +4605,27 @@
     { "is": "queue.resume" },
     {
       "fields": [
-        ["type", 1412, 0],
+        ["type", 1429, 0],
+        ["commandId", 11, 0],
+        ["threadId", 11, 0],
+        ["runId", 11, 0]
+      ]
+    },
+    { "is": "queued-run.start" },
+    {
+      "fields": [
+        ["type", 1431, 0],
+        ["commandId", 11, 0],
+        ["threadId", 11, 0],
+        ["runId", 11, 0],
+        ["beforeRunId", 1432, 0]
+      ]
+    },
+    { "is": "queued-run.reorder" },
+    { "any": [11, 31] },
+    {
+      "fields": [
+        ["type", 1434, 0],
         ["commandId", 11, 0],
         ["threadId", 11, 0],
         ["runId", 11, 0]
@@ -4531,7 +4634,22 @@
     { "is": "queued-run.cancel" },
     {
       "fields": [
-        ["type", 1414, 0],
+        ["type", 1436, 0],
+        ["modelSelection", 484, 1],
+        ["context", 775, 1],
+        ["commandId", 11, 0],
+        ["threadId", 11, 0],
+        ["runId", 11, 0],
+        ["text", 49, 0],
+        ["attachments", 1437, 1]
+      ]
+    },
+    { "is": "queued-run.edit" },
+    { "any": [1438] },
+    { "items": 209 },
+    {
+      "fields": [
+        ["type", 1440, 0],
         ["commandId", 11, 0],
         ["threadId", 11, 0],
         ["requestId", 11, 0],
@@ -4539,9 +4657,9 @@
         ["feedback", 92, 1],
         ["answers", 712, 1],
         ["modelSelection", 484, 1],
-        ["attachmentsByQuestionId", 1415, 1],
-        ["createdBy", 1416, 1],
-        ["creationSource", 1417, 1],
+        ["attachmentsByQuestionId", 1441, 1],
+        ["createdBy", 1442, 1],
+        ["creationSource", 1443, 1],
         ["answeredBy", 140, 1]
       ]
     },
@@ -4551,28 +4669,37 @@
     { "any": [5] },
     {
       "fields": [
-        ["type", 1419, 0],
+        ["type", 1445, 0],
+        ["commandId", 11, 0],
+        ["threadId", 11, 0],
+        ["requestId", 11, 0]
+      ]
+    },
+    { "is": "thread.user-input.dismiss" },
+    {
+      "fields": [
+        ["type", 1447, 0],
         ["commandId", 11, 0],
         ["projectId", 11, 0],
         ["title", 11, 0],
         ["workspaceRoot", 11, 0],
         ["createWorkspaceRootIfMissing", 48, 1],
-        ["defaultModelSelection", 1420, 1],
-        ["scripts", 1422, 1],
-        ["trackedFolders", 1432, 1]
+        ["defaultModelSelection", 1448, 1],
+        ["scripts", 1450, 1],
+        ["trackedFolders", 1460, 1]
       ]
     },
     { "is": "project.create" },
-    { "any": [1421] },
+    { "any": [1449] },
     { "any": [13, 31] },
-    { "any": [1423] },
-    { "items": 1424 },
+    { "any": [1451] },
+    { "items": 1452 },
     {
       "fields": [
         ["id", 11, 0],
         ["name", 11, 0],
         ["command", 11, 0],
-        ["icon", 1425, 0],
+        ["icon", 1453, 0],
         ["runOnWorktreeCreate", 19, 0],
         ["runOnSettle", 48, 1],
         ["stopOnSettle", 48, 1],
@@ -4581,75 +4708,115 @@
         ["autoOpenPreview", 48, 1]
       ]
     },
-    { "any": [1426, 1427, 1428, 1429, 1430, 1431] },
+    { "any": [1454, 1455, 1456, 1457, 1458, 1459] },
     { "is": "play" },
     { "is": "test" },
     { "is": "lint" },
     { "is": "configure" },
     { "is": "build" },
     { "is": "debug" },
-    { "any": [1433] },
-    { "items": 1434, "maxLength": 128 },
+    { "any": [1461] },
+    { "items": 1462, "maxLength": 128 },
     {
       "fields": [
         ["path", 33, 0],
-        ["name", 1435, 0]
+        ["name", 1463, 0]
       ]
     },
     { "t": "string", "nonBlank": true, "maxLength": 128, "trim": "js" },
     {
       "fields": [
-        ["type", 1437, 0],
+        ["type", 1465, 0],
         ["commandId", 11, 0],
         ["projectId", 11, 0],
         ["title", 41, 1],
         ["workspaceRoot", 41, 1],
-        ["defaultModelSelection", 1438, 1],
+        ["defaultModelSelection", 1466, 1],
         ["autoPull", 48, 1],
-        ["projectIcon", 1440, 1],
-        ["faviconPath", 1442, 1],
-        ["defaultThreadEnvMode", 1444, 1],
-        ["scripts", 1449, 1],
-        ["trackedFolders", 1451, 1],
+        ["projectIcon", 1468, 1],
+        ["faviconPath", 1470, 1],
+        ["defaultThreadEnvMode", 1472, 1],
+        ["scripts", 1477, 1],
+        ["trackedFolders", 1479, 1],
         ["pinned", 48, 1],
-        ["archived", 1453, 1],
-        ["trackFolders", 1432, 1],
-        ["untrackFolders", 1455, 1]
+        ["archived", 1481, 1],
+        ["trackFolders", 1460, 1],
+        ["untrackFolders", 1483, 1]
       ]
     },
     { "is": "project.update" },
-    { "any": [1439] },
+    { "any": [1467] },
     { "any": [13, 31] },
-    { "any": [1441] },
+    { "any": [1469] },
     { "any": [286, 31] },
-    { "any": [1443] },
+    { "any": [1471] },
     { "any": [33, 31] },
-    { "any": [1445] },
-    { "any": [1446, 31] },
-    { "any": [1447, 1448] },
+    { "any": [1473] },
+    { "any": [1474, 31] },
+    { "any": [1475, 1476] },
     { "is": "local" },
     { "is": "worktree" },
-    { "any": [1450] },
-    { "items": 1424 },
-    { "any": [1452] },
-    { "items": 1434, "maxLength": 128 },
-    { "any": [1454] },
+    { "any": [1478] },
+    { "items": 1452 },
+    { "any": [1480] },
+    { "items": 1462, "maxLength": 128 },
+    { "any": [1482] },
     { "t": "boolean" },
-    { "any": [1456] },
+    { "any": [1484] },
     { "items": 33 },
     {
       "fields": [
-        ["type", 1458, 0],
+        ["type", 1486, 0],
         ["commandId", 11, 0],
         ["projectId", 11, 0],
         ["force", 48, 1],
-        ["expectedThreadIds", 1459, 1],
+        ["expectedThreadIds", 1487, 1],
         ["snapshotSequence", 66, 1]
       ]
     },
     { "is": "project.delete" },
-    { "any": [1460] },
-    { "items": 11 }
+    { "any": [1488] },
+    { "items": 11 },
+    {
+      "fields": [
+        ["commandId", 11, 0],
+        ["creationSource", 1443, 1],
+        ["threadId", 41, 1],
+        ["reuseExistingThread", 48, 1],
+        ["projectId", 11, 0],
+        ["title", 11, 0],
+        ["generateTitle", 48, 1],
+        ["modelSelection", 13, 0],
+        ["runtimeMode", 21, 0],
+        ["interactionMode", 26, 0],
+        ["workspaceStrategy", 1490, 0],
+        ["group", 1297, 1],
+        ["initialMessage", 1493, 1]
+      ]
+    },
+    { "any": [398, 401, 1491] },
+    {
+      "fields": [
+        ["type", 404, 0],
+        ["baseRef", 1492, 1],
+        ["branch", 400, 1],
+        ["startFromOrigin", 48, 1],
+        ["repositories", 405, 1],
+        ["discoveredOptional", 48, 1],
+        ["plainProjectBaseRef", 1492, 1]
+      ]
+    },
+    { "t": "string", "nonBlank": true, "trim": "ascii" },
+    { "any": [1494] },
+    {
+      "fields": [
+        ["messageId", 41, 1],
+        ["text", 49, 0],
+        ["context", 775, 1],
+        ["attachments", 1495, 0]
+      ]
+    },
+    { "items": 209 }
   ],
   "events": {
     "thread.created": "thread",

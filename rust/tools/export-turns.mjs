@@ -9,6 +9,21 @@ const LANES = ["control", "turns", "titles"];
 
 /** One record per kind of event. Every field holds a value no other field has. */
 function samples(at) {
+  const handoff = {
+    id: "$id",
+    threadId: "$thread",
+    targetRunId: "$run",
+    fromProviderThreadIds: [],
+    toProviderThreadId: "$providerThread",
+    coveredRunOrdinals: { from: 1, to: 1 },
+    strategy: "manual_context",
+    status: "ready",
+    summaryMessageId: null,
+    summaryText: "summary",
+    createdByProviderInstanceId: null,
+    createdAt: at(1),
+    updatedAt: at(2),
+  };
   const ref = (name) => ({ driver: "acpRegistry", nativeId: name, strength: "weak" });
   return {
     "run.updated": {
@@ -151,6 +166,8 @@ function samples(at) {
       type: "command_execution",
       input: "true",
     },
+    "context-handoff.updated": handoff,
+    "context-handoff.updated bodyOmitted": { ...handoff, bodyOmitted: true },
     "checkpoint-scope.created": {
       id: "$id",
       threadId: "$thread",
@@ -277,7 +294,7 @@ async function statements({ effect, load, sqlLayerOver }) {
   for (const [type, payload] of Object.entries(rest)) {
     const event = readEvent({
       id: "$event",
-      type,
+      type: type.split(" ")[0],
       threadId: "$thread",
       occurredAt: "2020-01-31T00:00:00.000Z",
       payload,
@@ -382,6 +399,204 @@ async function statements({ effect, load, sqlLayerOver }) {
     claims,
     nexts,
     dateTime: DateTime.formatIso(DateTime.makeUnsafe(0)),
+  };
+}
+
+/** What preparing the folder of a new chat needs: names, stages and limits. */
+async function launchData(load, sourceOf) {
+  const setup = await load("packages/contracts/src/worktreeSetup.ts");
+  const contracts = await load("packages/contracts/src/orchestrationV2.ts");
+  const git = await load("packages/shared/src/git.ts");
+  const patterns = [];
+  const { test } = RegExp.prototype;
+  RegExp.prototype.test = function (text) {
+    patterns.push(this.source);
+    return test.call(this, text);
+  };
+  try {
+    git.isTemporaryWorktreeBranch("t3/0123abcd");
+  } finally {
+    RegExp.prototype.test = test;
+  }
+  const only = (found) => {
+    if (found?.length !== 2) throw new Error("what a launch needs moved");
+    return found[1];
+  };
+  const tracker = sourceOf("apps/server/src/project/WorktreeSetupTracker.ts");
+  const orchestrator = sourceOf(`${STORE}Orchestrator.ts`);
+  const driver = sourceOf("apps/server/src/vcs/GitVcsDriverCore.ts");
+  const dropped = ["isHttpTransferFailure", "isSshConnectionDrop"].map((name) =>
+    only(new RegExp(`function ${name}[^]*?\\/(\\^.+)\\/i\\.test\\(`).exec(driver)),
+  );
+  const names = ["t3/0123abcd", "t3code/0123abcd", "t3code/0b0e7c52-55d8-4f6e-9a5b-0123456789ab"];
+  return {
+    stages: setup.WORKTREE_SETUP_STAGE_ORDER,
+    detailLength: setup.WORKTREE_SETUP_DETAIL_MAX_LENGTH,
+    errorLength: setup.WORKTREE_SETUP_ERROR_MAX_LENGTH,
+    retentionSeconds: Number(only(/FINISHED_RETENTION = "(\d+) seconds"/.exec(tracker))),
+    temporaryBranch: only([null, ...patterns]),
+    temporaryPrefix: git.buildTemporaryWorktreeBranchName(() => "").replace(/\W?$/, ""),
+    flattened: names.map((name) => [name, git.flattenTemporaryWorktreeBranchName(name)]),
+    failureCode: contracts.ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+    fetch: {
+      minutes: Number(only(/FETCH_REMOTE_TIMEOUT_MS = \S+minutes\((\d+)\)/.exec(driver))),
+      slowBytes: only(/FETCH_REMOTE_LOW_SPEED_BYTES_PER_SECOND = "(\d+)"/.exec(driver)),
+      slowSeconds: only(/FETCH_REMOTE_LOW_SPEED_SECONDS = "(\d+)"/.exec(driver)),
+      dropped,
+    },
+    preparation: only(/WORKSPACE_PREPARATION_INPUT = "([^"]+)"/.exec(orchestrator)),
+  };
+}
+
+/** What an unread turn passes on to the next: what is read for it, and what comes out. */
+async function handoffData({ effect, load, sourceOf }) {
+  const Effect = await effect("Effect");
+  const budgets = await load("packages/provider-core/src/server/handoffBudget.ts");
+  const { deliverContextHandoffs, isSlashCommandMessage, withInlineContext } = await load(
+    `${STORE}ContextHandoffDelivery.ts`,
+  );
+  const store = sourceOf(`${STORE}ProjectionStore.ts`);
+  const only = (pattern) => {
+    const found = pattern.exec(store);
+    if (!found) throw new Error("what a handoff reads moved");
+    return found[1];
+  };
+  const list = (name) =>
+    Array.from(only(new RegExp(`const ${name}[^=]*= [^[]*\\[([^\\]]+)`)).matchAll(/"(\w+)"/g)).map(
+      (found) => found[1],
+    );
+  const item = (type, index, more) => ({
+    id: `item:${index}`,
+    threadId: "thread:a",
+    runId: `run:${Math.floor(index / 3)}`,
+    providerThreadId: "provider-thread:a",
+    status: "completed",
+    title: null,
+    type,
+    ...more,
+  });
+  const user = (index, text, more = {}) =>
+    item("user_message", index, {
+      text,
+      attachments: [],
+      createdBy: "user",
+      creationSource: "web",
+      ...more,
+    });
+  const command = (index, output) =>
+    item("command_execution", index, { input: `run ${index}`, output, exitCode: index % 2 });
+  const long = '漢字 and "quotes"\n\t🚀 ';
+  const lists = [
+    [user(0, "Do this")],
+    [
+      user(0, "See /help and /path/to/file, then /plan it"),
+      command(1, "out"),
+      item("error", 2, { failure: { message: "It broke.\n/retry" } }),
+    ],
+    [
+      user(0, "/compact"),
+      user(1, " /Compact ", { attachments: [{ type: "file" }] }),
+      user(2, "from a task", { scheduledTaskId: "task:1" }),
+      user(3, "from a tool", { createdBy: "agent", creationSource: "mcp" }),
+      user(4, "/go", { createdBy: "agent", senderThreadId: "thread:b" }),
+    ],
+    [
+      item("dynamic_tool", 0, { toolName: "read" }),
+      item("dynamic_tool", 1, { toolName: null }),
+      item("web_search", 2, { title: "a search", patterns: ["one", "two", "one"] }),
+      item("web_search", 3, {
+        title: "b",
+        results: [
+          { url: "u1" },
+          {},
+          { url: "u2" },
+          { url: "u3" },
+          { url: "u4" },
+          { url: "u5" },
+          { url: "u6" },
+        ],
+      }),
+      item("web_search", 4, { title: "only a title" }),
+      item("run_interrupt_result", 5, { message: "Stopped." }),
+      item("file_change", 6, { fileName: "a.ts" }),
+      item("file_change", 7, { fileName: "a.ts", changes: [{ path: "b.ts" }, { path: "c.ts" }] }),
+      item("proposed_plan", 8, { markdown: "# Plan" }),
+      item("assistant_message", 9, { text: "Done." }),
+      item("reasoning", 10, { text: "hidden" }),
+      { ...command(11, undefined), exitCode: null },
+    ],
+    Array.from({ length: 24 }, (_, index) =>
+      index % 4 === 0
+        ? user(index, long.repeat(index + 1))
+        : index % 4 === 3
+          ? item("assistant_message", index, { text: long.repeat(index) })
+          : command(index, `${long.repeat(index * 12)}end`),
+    ),
+  ];
+  const cases = [];
+  for (const items of lists)
+    for (const budget of [64_000, 9_000, 4_500, 2_200]) {
+      const coveredRunOrdinals = { from: 1, to: 1 + Math.floor(items.length / 3) };
+      const coverage = budgets.handoffCoverage({ threadId: "thread:a", coveredRunOrdinals, items });
+      const selected = budgets.selectHistory({
+        messages: items.flatMap((item) => {
+          const message = budgets.historicalMessage(budgets.limitCommandOutput(item));
+          return message === null ? [] : [{ ...message, runStatus: "failed" }];
+        }),
+        coverage,
+        omittedItems: 2,
+        budget: 64_000,
+      });
+      const handoff = {
+        id: "handoff",
+        threadId: "thread:a",
+        coveredRunOrdinals,
+        strategy: "delta_since_target_last_seen",
+        summaryText: budgets.renderHistory(selected.messages, selected.context),
+        history: {
+          messages: selected.messages,
+          coverage,
+          omittedItems: selected.omittedItems,
+          omittedItemIds: selected.omittedItemIds,
+        },
+      };
+      const told = [];
+      const delivery = await Effect.runPromise(
+        Effect.result(
+          deliverContextHandoffs({
+            handoffs: [handoff],
+            providerThread: { nativeThreadRef: { nativeId: "native" }, appThreadId: "thread:a" },
+            runId: "run:now",
+            budget,
+            alreadyDeliveredItemIds: new Set(),
+            persist: (record) => Effect.sync(() => told.push(record.delivery)),
+          }),
+        ),
+      );
+      const isSent = delivery._tag === "Success";
+      if (isSent) await Effect.runPromise(delivery.success.offered);
+      cases.push({
+        items,
+        budget,
+        summary: handoff.summaryText,
+        history: handoff.history,
+        prompt: isSent ? withInlineContext(delivery.success.context, "Go on") : null,
+        delivery: told[0] ?? null,
+      });
+    }
+  return {
+    kinds: list("HANDOFF_HISTORY_ITEM_TYPES"),
+    toolKinds: list("HANDOFF_TOOL_ITEM_TYPES"),
+    toolItems: Number(only(/HANDOFF_TOOL_ITEMS_READ = (\d+)/)),
+    inputLength: Number(only(/HANDOFF_COMMAND_INPUT_CHARS = ([\d_]+)/).replaceAll("_", "")),
+    outputLength: budgets.HANDOFF_COMMAND_OUTPUT_CHARS,
+    tokenCap: budgets.DEFAULT_HANDOFF_TOKEN_CAP,
+    byteCap: budgets.handoffByteCap(Number.MAX_SAFE_INTEGER),
+    slash: ["/go", " /go on", "/a/b", "/a/b c", "say /go", "/", "/go\nnow"].map((text) => [
+      text,
+      isSlashCommandMessage({ role: "user", text }),
+    ]),
+    cases,
   };
 }
 
@@ -499,14 +714,34 @@ async function patchCases(load) {
   }));
 }
 
-export async function exportTurns({ effect, load, sqlLayerOver, write }) {
+export async function exportTurns({ effect, load, sourceOf, sqlLayerOver, write }) {
   const { dateTime: _dateTime, ...recorded } = await statements({ effect, load, sqlLayerOver });
   const attachments = await load("packages/contracts/src/chatAttachment.ts");
+  const orchestration = await load("packages/contracts/src/orchestrationV2.ts");
+  const { cases: handoffs, slash, ...handoff } = await handoffData({ effect, load, sourceOf });
+  const sessions = sourceOf(`${STORE}ProviderSessionManager.ts`);
+  const minutes = (name) => {
+    const found = new RegExp(`const ${name} = (\\d+) \\* 60 \\* 1000;`).exec(sessions);
+    if (!found) throw new Error(`${name} moved`);
+    return Number(found[1]);
+  };
   write("turns.json", {
     ...recorded,
+    idleMinutes: {
+      resumable: minutes("DEFAULT_IDLE_TIMEOUT_MS"),
+      other: minutes("NO_RESUME_IDLE_TIMEOUT_MS"),
+    },
+    handoff,
+    missingFolder: {
+      code: orchestration.WORKSPACE_MISSING_ERROR_CODE,
+      message: orchestration.missingWorkspaceMessage(""),
+    },
     maxInputLength: attachments.PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   });
+  write("launch.json", await launchData(load, sourceOf));
   write("turn-cases.json", {
+    handoffs,
+    slash,
     search: await searchCases(load),
     streaming: await streamingCases(load),
     patches: await patchCases(load),

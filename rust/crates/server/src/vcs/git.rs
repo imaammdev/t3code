@@ -1,6 +1,7 @@
 //! Runs git the way the original server does.
 
 use std::io::{ErrorKind, Read, Write};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::LazyLock;
@@ -232,6 +233,14 @@ pub struct Input<'a> {
     /// Keeps this many bytes of what git prints and ends it there.
     pub keep: Option<usize>,
     pub env: &'a [(&'a str, &'a str)],
+    pub watch: Option<&'a Watch<'a>>,
+}
+
+/// Someone who follows a program while it runs and may end it.
+pub struct Watch<'a> {
+    pub stop: &'a AtomicBool,
+    /// Told each line of the program's progress.
+    pub line: &'a (dyn Fn(&str) + Sync),
 }
 
 /// Why a program gave no answer.
@@ -239,6 +248,8 @@ pub enum Stopped {
     NotStarted(std::io::Error),
     TimedOut,
     TooMuch,
+    /// Whoever watched it ended it.
+    Ended,
 }
 
 /// Runs a program to its end, or to the first limit it reaches.
@@ -248,6 +259,21 @@ pub fn execute(
     timeout: Duration,
     keep: Option<usize>,
 ) -> Result<Output, Stopped> {
+    execute_watched(command, stdin, timeout, keep, None)
+}
+
+fn execute_watched(
+    command: &mut Command,
+    stdin: Option<String>,
+    timeout: Duration,
+    keep: Option<usize>,
+    watch: Option<&Watch<'_>>,
+) -> Result<Output, Stopped> {
+    if watch.is_some() {
+        // A group of its own, so that its hooks can be ended with it.
+        command.process_group(0);
+    }
+    let is_stopped = || watch.is_some_and(|watch| watch.stop.load(Relaxed));
     let mut child = command
         .stdin(if stdin.is_some() {
             Stdio::piped()
@@ -265,8 +291,14 @@ pub fn execute(
     let deadline = Instant::now() + timeout;
     let enough = AtomicBool::new(false);
     let (stdout, stderr, code) = std::thread::scope(|scope| {
-        let stdout = scope.spawn(|| read(stdout, keep, &enough));
-        let stderr = scope.spawn(|| read(stderr, keep, &AtomicBool::new(false)));
+        let stdout = scope.spawn(|| match watch {
+            Some(watch) => read_lines(stdout, watch.line),
+            None => read(stdout, keep, &enough),
+        });
+        let stderr = scope.spawn(|| match watch {
+            Some(watch) => read_lines(stderr, watch.line),
+            None => read(stderr, keep, &AtomicBool::new(false)),
+        });
         if let (Some(mut pipe), Some(text)) = (pipes.0, stdin) {
             // git may exit before it has read everything.
             scope.spawn(move || drop(pipe.write_all(text.as_bytes())));
@@ -278,6 +310,10 @@ pub fn execute(
                     end(&mut child);
                     break Some(0);
                 }
+                Ok(None) if is_stopped() => {
+                    end_group(&mut child);
+                    break None;
+                }
                 Ok(None) if Instant::now() < deadline => {}
                 _ => {
                     end(&mut child);
@@ -288,7 +324,10 @@ pub fn execute(
         };
         (stdout.join().ok(), stderr.join().ok(), code)
     });
-    let code = code.ok_or(Stopped::TimedOut)?;
+    let code = code.ok_or_else(|| match is_stopped() {
+        true => Stopped::Ended,
+        false => Stopped::TimedOut,
+    })?;
     let (Some(Some(stdout)), Some(Some(stderr))) = (stdout, stderr) else {
         return Err(Stopped::TooMuch);
     };
@@ -298,6 +337,43 @@ pub fn execute(
         stdout: stdout.0,
         stderr: stderr.0,
     })
+}
+
+/// Ends a program that has a group of its own, and what it started.
+fn end_group(child: &mut Child) {
+    let group = -(child.id() as libc::pid_t);
+    // SAFETY: the child has not been waited for, so the group is still its own.
+    unsafe { libc::kill(group, libc::SIGTERM) };
+    end(child);
+    // SAFETY: whoever is left of the group still holds its id.
+    unsafe { libc::kill(group, libc::SIGKILL) };
+}
+
+/// The same as `read` for what is followed line by line. A line of progress
+/// ends with a carriage return. What is too much is followed but not kept.
+fn read_lines(mut pipe: impl Read, line: &dyn Fn(&str)) -> Option<(String, bool)> {
+    let (mut kept, mut open) = (Vec::new(), Vec::new());
+    let mut chunk = [0; 8192];
+    loop {
+        let count = pipe.read(&mut chunk).ok()?;
+        if count == 0 {
+            break;
+        }
+        let bytes = &chunk[..count];
+        let room = MAX_OUTPUT_BYTES.saturating_sub(kept.len());
+        kept.extend_from_slice(&bytes[..count.min(room)]);
+        for byte in bytes {
+            match byte {
+                b'\r' | b'\n' => line(&String::from_utf8_lossy(&std::mem::take(&mut open))),
+                byte if open.len() < 64 * 1024 => open.push(*byte),
+                _ => {}
+            }
+        }
+    }
+    if !open.is_empty() {
+        line(&String::from_utf8_lossy(&open));
+    }
+    Some((text(&kept, true), false))
 }
 
 /// Asks a program to end, so that git removes its locks, then makes it.
@@ -405,7 +481,8 @@ impl Git<'_> {
         }
         command.envs(input.env.iter().copied());
         let timeout = input.timeout.unwrap_or(TIMEOUT);
-        execute(&mut command, input.stdin, timeout, input.keep).map_err(|stopped| {
+        let done = execute_watched(&mut command, input.stdin, timeout, input.keep, input.watch);
+        done.map_err(|stopped| {
             let (detail, missing_folder) = match stopped {
                 Stopped::NotStarted(cause) => (
                     "Failed to spawn Git process.",
@@ -414,6 +491,7 @@ impl Git<'_> {
                 ),
                 Stopped::TimedOut => ("Git command timed out.", false),
                 Stopped::TooMuch => ("Git output exceeded its limit.", false),
+                Stopped::Ended => ("Git command was stopped.", false),
             };
             let mut failure = error(operation, self.cwd, detail);
             if let Some(fields) = failure.error.as_object_mut() {

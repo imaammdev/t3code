@@ -22,6 +22,7 @@ use crate::assets::Assets;
 use crate::auth::http::{Auth, Session};
 use crate::auth::sessions::Change;
 use crate::auth::{access, now_millis, to_iso};
+use crate::commands::launch::Launcher;
 use crate::commands::{self, Commands};
 use crate::config_stream;
 use crate::contract_data::check_payload;
@@ -383,6 +384,15 @@ fn ported(services: Services) -> Methods {
     let for_files = environment.clone();
     let for_traces = environment.clone();
     let statuses_told = statuses.clone();
+    let launcher = Launcher {
+        commands: commands.clone(),
+        shell: shell.clone(),
+        workspaces: workspaces.clone(),
+        statuses: statuses.clone(),
+    };
+    let launching = launcher.clone();
+    let setups = commands.setups.clone();
+    let cancelling = setups.clone();
     let local = Arc::new(git::Local {
         environment: environment.clone(),
         workspaces,
@@ -497,12 +507,44 @@ fn ported(services: Services) -> Methods {
             shell::older_settled,
         )
         .unary("orchestration.dispatchCommand", move |caller, call| {
-            let commands = commands.clone();
+            let launcher = launcher.clone();
             blocking(move || {
                 if commands::signs_out(&call.payload) {
                     require(&caller.session, "providers:manage")?;
                 }
-                commands.dispatch(&call.payload)
+                match call.payload["type"] == "prepared-run.retry" {
+                    true => launcher.retry(&call.payload),
+                    false => launcher.commands.dispatch(&call.payload),
+                }
+            })
+        })
+        .unary("orchestration.launchThread", move |caller, call| {
+            let launcher = launching.clone();
+            blocking(move || {
+                if commands::signs_out(&call.payload) {
+                    require(&caller.session, "providers:manage")?;
+                }
+                launcher.launch(&call.payload)
+            })
+        })
+        .stream(
+            "subscribeWorktreeSetup",
+            move |_caller, call| match check_payload("subscribeWorktreeSetup", &call.payload) {
+                Ok(()) => setups
+                    .stream(
+                        call.payload["threadId"].as_str().unwrap_or_default(),
+                        call.payload["acceptProjectStage"] == true,
+                    )
+                    .left_stream(),
+                Err(refused) => futures::stream::iter([Err(refused)]).right_stream(),
+            },
+        )
+        .unary("worktreeSetup.cancel", move |_caller, call| {
+            let setups = cancelling.clone();
+            blocking(move || {
+                check_payload("worktreeSetup.cancel", &call.payload)?;
+                let thread = call.payload["threadId"].as_str().unwrap_or_default();
+                Ok(json!({ "cancelled": setups.cancel(thread) }))
             })
         })
         .unary("projects.mutate", move |caller, call| {
@@ -706,6 +748,9 @@ mod tests {
                 "orchestration.getArchivedShellSnapshot",
                 "orchestration.getOlderSettledThreads",
                 "orchestration.dispatchCommand",
+                "orchestration.launchThread",
+                "subscribeWorktreeSetup",
+                "worktreeSetup.cancel",
                 "projects.mutate",
                 "projects.createNew",
                 "projects.ensureScratch",

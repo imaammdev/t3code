@@ -2,6 +2,7 @@
 
 use super::super::threads::stored;
 use super::state::{self, is_at_work};
+use super::steer::{self, Way, Words};
 use super::*;
 use crate::providers::agent::launch_of;
 
@@ -70,7 +71,7 @@ pub fn is_same_model(one: &Value, other: &Value) -> bool {
 }
 
 /// The change of model a message shows, against the last one shown before it.
-fn model_switch(
+pub(super) fn model_switch(
     connection: &Connection,
     thread: &str,
     runs: &[Value],
@@ -84,10 +85,11 @@ fn model_switch(
         .iter()
         .map(|item| item["messageId"].clone())
         .collect();
-    let before = runs.iter().rev().find(|run| {
+    let candidates = runs.iter().filter(|run| {
         !matches!(thread::text(&run["status"]), "queued" | "rolled_back")
             && shown.contains(&run["userMessageId"])
     });
+    let before = candidates.max_by_key(|run| super::control::last_run_key(run));
     let from = before.map(|run| &run["modelSelection"]);
     Ok(from
         .filter(|from| !is_same_model(from, model))
@@ -95,7 +97,7 @@ fn model_switch(
 }
 
 /// The item that shows a message at the head of its turn.
-fn shown_message(
+pub(super) fn shown_message(
     run: &Value,
     message: &Value,
     intent: &str,
@@ -193,7 +195,7 @@ fn next_provider_thread(
 }
 
 /// The folder a thread's agent works in.
-fn folder(connection: &Connection, thread: &Value) -> Result<Value, Refusal> {
+pub(super) fn folder(connection: &Connection, thread: &Value) -> Result<Value, Refusal> {
     if !thread["worktreePath"].is_null() {
         return Ok(thread["worktreePath"].clone());
     }
@@ -204,10 +206,29 @@ fn folder(connection: &Connection, thread: &Value) -> Result<Value, Refusal> {
     Ok(root.into())
 }
 
-/// A run with what comes with it, before anything of it happened.
-fn created(run: &Value, scope_folder: &Value, message: &Value, at: &str) -> Vec<Fact> {
+/// What the folder of a run is remembered by.
+pub(super) fn scope_of(run: &Value, folder: &Value, at: &str) -> Value {
+    json!({
+        "id": ids::scope(thread::text(&run["threadId"])),
+        "threadId": run["threadId"],
+        "runId": run["id"],
+        "nodeId": run["rootNodeId"],
+        "parentScopeId": null,
+        "providerThreadId": run["providerThreadId"],
+        "kind": "root_run",
+        "ordinalWithinParent": 0,
+        "advancesAppRunCount": true,
+        "cwd": folder,
+        "createdAt": at,
+    })
+}
+
+/// A run with what comes with it, before anything of it happened. One whose
+/// folder is not known yet has no scope.
+fn created(run: &Value, folder: Option<&Value>, message: &Value, at: &str) -> Vec<Fact> {
     let id = thread::text(&run["threadId"]);
-    let (node, scope) = (&run["rootNodeId"], ids::scope(id));
+    let node = &run["rootNodeId"];
+    let scope = folder.map(|folder| scope_of(run, folder, at));
     let (about, provider) = (about_run(run), &run["providerThreadId"]);
     let attempt = json!({
         "id": run["activeAttemptId"],
@@ -235,36 +256,23 @@ fn created(run: &Value, scope_folder: &Value, message: &Value, at: &str) -> Vec<
         "providerTurnId": null,
         "nativeItemRef": null,
         "runtimeRequestId": null,
-        "checkpointScopeId": scope,
+        "checkpointScopeId": scope.as_ref().map(|scope| &scope["id"]),
         "startedAt": null,
         "completedAt": null,
-    });
-    let scope = json!({
-        "id": scope,
-        "threadId": id,
-        "runId": run["id"],
-        "nodeId": node,
-        "parentScopeId": null,
-        "providerThreadId": provider,
-        "kind": "root_run",
-        "ordinalWithinParent": 0,
-        "advancesAppRunCount": true,
-        "cwd": scope_folder,
-        "createdAt": at,
     });
     [
         ("run.created", run.clone()),
         ("run-attempt.created", attempt),
         ("node.updated", root),
-        ("checkpoint-scope.created", scope),
-        ("message.updated", message.clone()),
     ]
     .into_iter()
+    .chain(scope.map(|scope| ("checkpoint-scope.created", scope)))
+    .chain([("message.updated", message.clone())])
     .map(|(kind, payload)| fact(kind, id, about.clone(), payload, at))
     .collect()
 }
 
-fn start_effect(command: &str, run: &Value, id: Option<String>) -> Effect {
+pub(super) fn start_effect(command: &str, run: &Value, id: Option<String>) -> Effect {
     let run_id = thread::text(&run["id"]);
     let id = id.unwrap_or_else(|| format!("effect:{command}:provider-turn.start:{run_id}"));
     effect(
@@ -276,7 +284,10 @@ fn start_effect(command: &str, run: &Value, id: Option<String>) -> Effect {
 }
 
 /// Refuses a provider this server has no agent for.
-fn refuse_unrunnable(settings: &Settings, model: &Value) -> Result<(), Refusal> {
+pub(in crate::commands) fn refuse_unrunnable(
+    settings: &Settings,
+    model: &Value,
+) -> Result<(), Refusal> {
     match launch_of(settings, thread::text(&model["instanceId"])) {
         Some(_) => Ok(()),
         None => Err(Refusal::unported(format!(
@@ -286,7 +297,8 @@ fn refuse_unrunnable(settings: &Settings, model: &Value) -> Result<(), Refusal> 
     }
 }
 
-fn refuse_unported(payload: &Value) -> Result<(), Refusal> {
+/// Refuses what a message may ask for and this server cannot do.
+pub(in crate::commands) fn refuse_unported(payload: &Value) -> Result<(), Refusal> {
     for (field, what) in UNPORTED {
         if payload.get(field).is_some_and(|value| !value.is_null()) {
             return Err(Refusal::unported(what));
@@ -336,19 +348,33 @@ pub fn released(run: &Value, held: bool, at: &str) -> Fact {
     )
 }
 
-/// `message.dispatch`.
+/// `message.dispatch`. `held` is whether the thread's folder is being prepared.
 pub(in crate::commands) fn decide(
     connection: &Connection,
     call: Call,
     payload: &Value,
     now: EpochMillis,
     settings: impl Fn() -> Settings,
+    held: bool,
+) -> Result<Plan, Refusal> {
+    let thread = stored(connection, call.thread)?;
+    send(connection, call, payload, thread, now, settings, held)
+}
+
+/// What sending a message does to a thread, which may be new with it.
+pub(in crate::commands) fn send(
+    connection: &Connection,
+    call: Call,
+    payload: &Value,
+    mut thread: Value,
+    now: EpochMillis,
+    settings: impl Fn() -> Settings,
+    held: bool,
 ) -> Result<Plan, Refusal> {
     let mut plan = Plan::default();
     let at = to_iso(now);
     let length = thread::text(&payload["text"]).encode_utf16().count();
     let most = ledger::DATA.max_input_length;
-    let mut thread = stored(connection, call.thread)?;
     if length > most {
         let (most, length) = (grouped(most), grouped(length));
         return Err(call.refused(format!(
@@ -412,14 +438,32 @@ pub(in crate::commands) fn decide(
     let runs = state::runs(connection, call.thread)?;
     let active = runs.iter().rev().find(|run| is_at_work(run));
     let mode = thread::text(&payload["dispatchMode"]["type"]);
-    let intent = payload["deliveryIntent"].as_str();
-    let is_auto = matches!(intent, None | Some("auto"));
-    let steers = matches!(mode, "steer_active" | "restart_active") || intent == Some("steer");
-    if steers && active.is_some() {
-        return Err(Refusal::unported("steering a turn that is at work"));
+    let defers = mode == "defer_start";
+    if let Way::Into { run, forced } = steer::way(connection, payload, &runs)? {
+        let given = payload.get("modelSelection");
+        let model = given.filter(|model| !model.is_null());
+        let words = Words {
+            message: &payload["messageId"],
+            text: thread::text(&payload["text"]),
+            source: &payload["creationSource"],
+            intent: "steer",
+            model: model.unwrap_or(&thread["modelSelection"]),
+        };
+        let at_work = (&thread, &*runs);
+        steer::into_run(
+            connection, call, &mut plan, at_work, &run, &words, forced, &at,
+        )?;
+        refuse_unrunnable(&settings(), words.model)?;
+        return Ok(plan);
     }
-    if mode == "defer_start" || !(is_auto || steers || intent == Some("queue")) {
-        return Err(Refusal::unported("starting a turn later"));
+    let missing = match active.is_some() || defers || mode == "restart_active" {
+        true => None,
+        false => super::prepare::missing(&thread, &runs),
+    };
+    if held && active.is_none() && missing.is_none() && !defers {
+        return Err(call.refused_thread(
+            "is still preparing its worktree. Send the message once its worktree is set up.",
+        ));
     }
     let ordinal = runs
         .last()
@@ -454,7 +498,7 @@ pub(in crate::commands) fn decide(
             "userMessageId": payload["messageId"],
             "rootNodeId": node,
             "activeAttemptId": attempt,
-            "status": "starting",
+            "status": if defers { "preparing" } else { "starting" },
             "queuePosition": null,
             "requestedAt": at,
             "startedAt": null,
@@ -465,7 +509,8 @@ pub(in crate::commands) fn decide(
     };
     let waiting = queued(&runs);
     let from_client = matches!(thread::text(&payload["creationSource"]), "web" | "mobile");
-    if from_client {
+    let frees = from_client && !super::prepare::is_pending(&thread, &runs);
+    if frees {
         // Someone who sends on wants what was stopped to go on too.
         let held = waiting.iter().filter(|run| run["queueHeld"] == true);
         plan.facts.extend(held.map(|run| released(run, false, &at)));
@@ -473,7 +518,7 @@ pub(in crate::commands) fn decide(
     let given = payload
         .get("modelSelection")
         .filter(|model| !model.is_null());
-    if active.is_some() || !waiting.is_empty() {
+    if let Some(before) = active.or(missing) {
         let mut follows = None;
         for run in waiting.iter().rev() {
             let message = state::get(connection, "messages", &run["userMessageId"])?;
@@ -525,7 +570,8 @@ pub(in crate::commands) fn decide(
         let mut run = run(&model, &provider_thread);
         run["status"] = "queued".into();
         run["queuePosition"] = (ordinal * QUEUE_STEP).into();
-        if !from_client && waiting.iter().any(|run| run["queueHeld"] == true) {
+        let inherits = || !frees && waiting.iter().any(|run| run["queueHeld"] == true);
+        if missing.is_some() || inherits() {
             run["queueHeld"] = true.into();
         }
         if payload["explicitQueue"] == true {
@@ -535,8 +581,12 @@ pub(in crate::commands) fn decide(
         if given.is_none() {
             message["followsThreadSelection"] = true.into();
         }
-        let folder = folder(connection, &thread)?;
-        plan.facts.extend(created(&run, &folder, &message, &at));
+        let folder = match missing.is_some() || before["status"] == "preparing" {
+            true => None,
+            false => Some(folder(connection, &thread)?),
+        };
+        plan.facts
+            .extend(created(&run, folder.as_ref(), &message, &at));
         return Ok(plan);
     }
     let model = given.unwrap_or(&thread["modelSelection"]).clone();
@@ -553,8 +603,15 @@ pub(in crate::commands) fn decide(
     }
     let provider_thread = next_provider_thread(connection, &thread, &attempt, ordinal, &at)?;
     let about = json!({ "driver": DRIVER, "providerInstanceId": model["instanceId"] });
-    let run = run(&model, &provider_thread["id"]);
-    let folder = folder(connection, &thread)?;
+    let mut run = run(&model, &provider_thread["id"]);
+    let strategy = &payload["dispatchMode"]["workspaceStrategy"];
+    if defers && !strategy.is_null() {
+        run["workspacePreparation"] = strategy.clone();
+    }
+    let folder = match defers {
+        true => None,
+        false => Some(folder(connection, &thread)?),
+    };
     plan.facts.push(fact(
         "provider-thread.updated",
         call.thread,
@@ -562,7 +619,8 @@ pub(in crate::commands) fn decide(
         provider_thread,
         &at,
     ));
-    plan.facts.extend(created(&run, &folder, &message, &at));
+    plan.facts
+        .extend(created(&run, folder.as_ref(), &message, &at));
     let switch = model_switch(connection, call.thread, &runs, &model)?;
     plan.facts.push(fact(
         "turn-item.updated",
@@ -571,7 +629,19 @@ pub(in crate::commands) fn decide(
         shown_message(&run, &message, "turn_start", switch, &at),
         &at,
     ));
-    plan.effects.push(start_effect(call.command, &run, None));
+    if defers {
+        let preparation = super::prepare::item(&run, &at);
+        let about = about_run(&run);
+        plan.facts.push(fact(
+            "turn-item.updated",
+            call.thread,
+            about,
+            preparation,
+            &at,
+        ));
+    } else {
+        plan.effects.push(start_effect(call.command, &run, None));
+    }
     Ok(plan)
 }
 
@@ -601,6 +671,50 @@ fn is_provider_failure(connection: &Connection, run: &Value) -> Result<bool, Ref
     Ok(class.is_some_and(|class| !class.is_null() && class != "validation_error"))
 }
 
+/// Gives a run that waited the folder its thread has by now.
+fn settled_in(
+    connection: &Connection,
+    thread: &Value,
+    run: &Value,
+    at: &str,
+) -> Result<Vec<Fact>, Refusal> {
+    let node = state::get(connection, "nodes", &run["rootNodeId"])?;
+    let attempt = state::get(connection, "run_attempts", &run["activeAttemptId"])?;
+    let known = state::find(connection, "checkpoint_scopes", &node["checkpointScopeId"])?;
+    let folder = folder(connection, thread)?;
+    let provider = &run["providerThreadId"];
+    let is_settled = known.as_ref().is_some_and(|scope| scope["cwd"] == folder)
+        && attempt["providerThreadId"] == *provider
+        && attempt["providerInstanceId"] == run["providerInstanceId"];
+    if is_settled {
+        return Ok(Vec::new());
+    }
+    let scope = known
+        .filter(|scope| scope["cwd"] == folder)
+        .unwrap_or_else(|| scope_of(run, &folder, at));
+    let node = with(
+        &node,
+        json!({ "providerThreadId": provider, "checkpointScopeId": scope["id"] }),
+    );
+    let attempt = with(
+        &attempt,
+        json!({
+            "providerInstanceId": run["providerInstanceId"],
+            "providerThreadId": provider,
+        }),
+    );
+    let scope = with(&scope, json!({ "providerThreadId": provider }));
+    let id = thread::text(&run["threadId"]);
+    Ok([
+        ("checkpoint-scope.created", scope),
+        ("node.updated", node),
+        ("run-attempt.updated", attempt),
+    ]
+    .into_iter()
+    .map(|(kind, payload)| fact(kind, id, about_run(run), payload, at))
+    .collect())
+}
+
 /// Starts the run that waited longest, when nothing of its thread is at work.
 pub fn start_next(
     connection: &Connection,
@@ -621,6 +735,11 @@ pub fn start_next(
     let Some(next) = waiting.iter().find(|run| run["queueHeld"] != true) else {
         return Ok(plan);
     };
+    if !by_user && super::prepare::missing(&thread, &runs).is_some() {
+        // It would start in the project's own folder.
+        plan.facts = waiting.iter().map(|run| released(run, true, at)).collect();
+        return Ok(plan);
+    }
     let executed = |run: &&Value| {
         !matches!(
             thread::text(&run["status"]),
@@ -681,6 +800,8 @@ pub fn start_next(
         }),
     );
     let switch = model_switch(connection, id, &runs, &model)?;
+    plan.facts
+        .extend(settled_in(connection, &thread, &run, at)?);
     plan.facts.push(fact(
         "provider-thread.updated",
         id,

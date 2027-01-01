@@ -406,6 +406,13 @@ async function exportCalls({ write, sourceOf, privateList }) {
     delete schema.properties.initialMessage;
     payloads[type] = inlined(schema, shared);
   }
+  for (const tag of [
+    "orchestration.launchThread",
+    "subscribeWorktreeSetup",
+    "worktreeSetup.cancel",
+  ]) {
+    payloads[tag] = inlined(methods[tag].payload.schema, definitions(tag));
+  }
   // Letters that differ only by case or accent share a group, as `localeCompare` ranks them.
   const base = new Intl.Collator("en", { sensitivity: "base" });
   const collation = [];
@@ -749,7 +756,7 @@ if (rustFile) {
   const cleanupStatements = await exportCleanup({ effect, load, sourceOf, sqlLayerOver, write });
   const authStatements = await exportAuth({ effect, load, sourceOf, sqlLayerOver, write });
   const threadStatements = await exportThread({ effect, load, sourceOf, sqlLayerOver, write });
-  const turnStatements = await exportTurns({ effect, load, sqlLayerOver, write });
+  const turnStatements = await exportTurns({ effect, load, sourceOf, sqlLayerOver, write });
   await exportGit({ load, sourceOf, write });
   exportLive({ sourceOf, write });
   const fromServer = (name) => import(NodeURL.pathToFileURL(requireFromServer.resolve(name)).href);

@@ -98,22 +98,41 @@ impl Commands {
         let text = |field: &str| thread::text(&request[field]).to_owned();
         let session = text("providerSessionId");
         match thread::text(&request["type"]) {
-            "provider-turn.start" => {
+            kind @ ("provider-turn.start" | "provider-turn.restart") => {
                 let run = text("runId");
+                if kind == "provider-turn.restart" {
+                    let turn = text("providerTurnId");
+                    let (over, is_over) = tokio::sync::oneshot::channel();
+                    let asked = self.order(&session, None, |done| Order::Interrupt {
+                        turn,
+                        over: Some(over),
+                        done,
+                    });
+                    asked.await.transpose()?;
+                    let _ = is_over.await;
+                }
                 let Some((session, instance)) = self.session_of(&run).await? else {
                     return Ok(());
                 };
-                self.order(&session, Some(instance), |done| Order::Start {
-                    run,
+                let start = |done| Order::Start {
+                    run: run.clone(),
                     is_last,
                     done,
-                })
-                .await
-                .unwrap_or(Ok(()))
+                };
+                if let Some(done) = self.order(&session, Some(instance.clone()), start).await {
+                    return done;
+                }
+                // It was let go just then, so another one takes its place.
+                (self.order(&session, Some(instance), start).await)
+                    .unwrap_or_else(|| Err("The provider session has ended.".to_owned()))
             }
             "provider-turn.interrupt" => {
                 let turn = text("providerTurnId");
-                let asked = self.order(&session, None, |done| Order::Interrupt { turn, done });
+                let asked = self.order(&session, None, |done| Order::Interrupt {
+                    turn,
+                    over: None,
+                    done,
+                });
                 match asked.await {
                     Some(done) => done,
                     None => self.end_lost(text("providerTurnId")).await,

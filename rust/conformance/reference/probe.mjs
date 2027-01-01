@@ -230,7 +230,7 @@ export function save(indent = 2) {
     const summary =
       probe.status ??
       (probe.items && `${probe.outcome}, ${probe.items.length} items`) ??
-      `${probe.outcome}, ${probe.transcript.filter((t) => t.from === "server").length} server frames`;
+      `${probe.outcome}, ${[probe.transcript].flat().filter((t) => t?.from === "server").length} server frames`;
     console.log(`${String(summary).padEnd(28)} ${probe.name}`);
   }
 }

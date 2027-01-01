@@ -99,12 +99,29 @@ fn interrupt(
     plan.facts
         .push(interrupt_request(run, Value::Null, payload, at));
     let result = interrupt_result(run, "Run interrupted before provider start", at);
-    for (kind, payload) in [
-        ("turn-item.updated", result),
-        ("run-attempt.updated", with(&attempt, ended.clone())),
-        ("node.updated", with(&root, ended.clone())),
-        ("run.updated", with(run, ended)),
-    ] {
+    let preparation = match run["status"] == "preparing" {
+        true => super::prepare::of_run(connection, call.thread, &run["id"])?,
+        false => None,
+    };
+    let preparation = preparation.map(|item| {
+        let fields = json!({
+            "status": "interrupted",
+            "title": "Workspace preparation interrupted",
+            "output": payload["reason"].as_str().unwrap_or("Interrupted before provider start"),
+            "completedAt": at,
+            "updatedAt": at,
+        });
+        ("turn-item.updated", with(&item, fields))
+    });
+    let facts = [("turn-item.updated", result)]
+        .into_iter()
+        .chain(preparation)
+        .chain([
+            ("run-attempt.updated", with(&attempt, ended.clone())),
+            ("node.updated", with(&root, ended.clone())),
+            ("run.updated", with(run, ended)),
+        ]);
+    for (kind, payload) in facts {
         plan.facts
             .push(fact(kind, call.thread, about_run(run), payload, at));
     }
@@ -149,18 +166,17 @@ pub(in crate::commands) fn decide_interrupt(
 }
 
 /// The run that ended last, or that is still at work.
-fn latest_executed(runs: &[Value]) -> Option<&Value> {
+pub(super) fn latest_executed(runs: &[Value]) -> Option<&Value> {
     let ran = |run: &&Value| {
         run["status"] != "queued" && !(run["status"] == "cancelled" && run["startedAt"].is_null())
     };
-    runs.iter().filter(ran).max_by_key(|run| {
-        let ended = run["completedAt"].as_str();
-        (
-            ended.is_none(),
-            ended.map(str::to_owned),
-            run["ordinal"].as_i64(),
-        )
-    })
+    runs.iter().filter(ran).max_by_key(|run| last_run_key(run))
+}
+
+/// Orders runs by when they ran. One that has not ended is the latest.
+pub(super) fn last_run_key(run: &Value) -> (bool, Option<&str>, Option<i64>) {
+    let ended = run["completedAt"].as_str();
+    (ended.is_none(), ended, run["ordinal"].as_i64())
 }
 
 /// `thread.stop`.
@@ -218,6 +234,11 @@ pub(in crate::commands) fn decide_resume(
         return Err(call.refused_thread("is not active."));
     }
     let runs = state::runs(connection, call.thread)?;
+    if super::prepare::is_pending(&thread, &runs) {
+        return Err(
+            call.refused("Retry worktree setup or choose a workspace before resuming the queue.")
+        );
+    }
     let waiting = runs.iter().filter(|run| run["status"] == "queued");
     let mut plan = Plan {
         facts: waiting.map(|run| released(run, false, &at)).collect(),
@@ -263,6 +284,59 @@ pub(in crate::commands) fn decide_cancel(
             .collect(),
         ..Plan::default()
     })
+}
+
+/// `thread.user-input.dismiss`. The questions of the agents this server runs
+/// hold up their turn, so none can be put aside.
+pub(in crate::commands) fn decide_dismiss(
+    connection: &Connection,
+    call: Call,
+    payload: &Value,
+) -> Result<Plan, Refusal> {
+    stored(connection, call.thread)?;
+    let request = state::of_thread(connection, "runtime_requests", call.thread, "")?
+        .into_iter()
+        .find(|request| request["id"] == payload["requestId"] && request["status"] == "pending")
+        .ok_or_else(|| call.refused("This question has already been answered."))?;
+    match request["kind"] == "user_input" && request["responseCapability"]["type"] == "message" {
+        true => Err(Refusal::unported("putting a question aside")),
+        false => Err(call.refused("This question needs an answer. Answer it or stop the turn.")),
+    }
+}
+
+/// `provider-session.detach`.
+pub(in crate::commands) fn decide_detach(
+    connection: &Connection,
+    call: Call,
+    payload: &Value,
+    now: EpochMillis,
+) -> Result<Plan, Refusal> {
+    stored(connection, call.thread)?;
+    let id = thread::text(&payload["providerSessionId"]);
+    let bound = state::of_thread(connection, "provider_sessions", call.thread, state::BOUND)?;
+    let session = bound
+        .iter()
+        .find(|session| session["id"] == id)
+        .ok_or_else(|| {
+            let thread = call.thread;
+            call.refused(format!(
+                "Provider session {id} does not belong to thread {thread}."
+            ))
+        })?;
+    if session["driver"] != DRIVER {
+        return Err(Refusal::unported("ending this provider's session"));
+    }
+    let mut plan = Plan::default();
+    let reason = payload["reason"].as_str();
+    push_detached(
+        &mut plan,
+        call.command,
+        call.thread,
+        session,
+        reason,
+        &to_iso(now),
+    );
+    Ok(plan)
 }
 
 /// The answer as the thread shows it, if it is one.
@@ -522,27 +596,39 @@ pub(in crate::commands) fn detach(
         if session["driver"] != DRIVER {
             return Err(Refusal::unported("ending this provider's session"));
         }
-        let about = json!({
-            "driver": session["driver"],
-            "providerInstanceId": session["providerInstanceId"],
-        });
-        let gone = json!({
-            "providerSessionId": session["id"], "detachedAt": at, "reason": reason,
-        });
-        plan.facts
-            .push(fact("provider-session.detached", thread, about, gone, at));
-        let mut request = json!({
-            "type": "provider-session.detach",
-            "providerSessionId": session["id"],
-            "detail": reason,
-        });
-        if matches!(reason, "Thread archived." | "Thread deleted.") {
-            request["revokeMcpCredential"] = true.into();
-        }
-        let id = thread::text(&session["id"]);
-        let id = format!("effect:{command}:provider-session.detach:{id}");
-        plan.effects
-            .push(effect(command, thread, Some(id), request));
+        push_detached(plan, command, thread, &session, Some(reason), at);
     }
     Ok(())
+}
+
+fn push_detached(
+    plan: &mut Plan,
+    command: &str,
+    thread: &str,
+    session: &Value,
+    reason: Option<&str>,
+    at: &str,
+) {
+    let about = json!({
+        "driver": session["driver"],
+        "providerInstanceId": session["providerInstanceId"],
+    });
+    let mut gone = json!({ "providerSessionId": session["id"], "detachedAt": at });
+    let mut request = json!({
+        "type": "provider-session.detach",
+        "providerSessionId": session["id"],
+    });
+    if let Some(reason) = reason {
+        gone["reason"] = reason.into();
+        request["detail"] = reason.into();
+    }
+    if matches!(reason, Some("Thread archived." | "Thread deleted.")) {
+        request["revokeMcpCredential"] = true.into();
+    }
+    plan.facts
+        .push(fact("provider-session.detached", thread, about, gone, at));
+    let id = thread::text(&session["id"]);
+    let id = format!("effect:{command}:provider-session.detach:{id}");
+    plan.effects
+        .push(effect(command, thread, Some(id), request));
 }

@@ -5,6 +5,7 @@
 //! also asks the remote's host for the branch's pull request; this does not.
 
 pub mod actions;
+pub mod base;
 mod branch;
 pub mod checkpoints;
 mod commit;

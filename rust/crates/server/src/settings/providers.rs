@@ -20,6 +20,19 @@ pub fn is_enabled(instance: &Value) -> bool {
     switches.contains(&&true.into()) || !is_listed("disabledDrivers", &instance["driver"])
 }
 
+/// Whether a project may use a provider. Its own switch wins.
+pub fn is_enabled_for(settings: &Document, project: &str, id: &str) -> bool {
+    let instance = field(settings, "providerInstances").get(id);
+    if instance.is_some_and(|instance| instance["driver"] == "grok") {
+        return false;
+    }
+    let own = &field(settings, "projectSettingsOverrides")[project]["providerInstances"][id];
+    own["enabled"].as_bool().unwrap_or_else(|| match instance {
+        Some(instance) => is_enabled(instance),
+        None => is_listed("enabledInstances", &id.into()),
+    })
+}
+
 /// A switch in `config` moves beside it. When the two disagree the provider is off.
 pub fn normalize(settings: &mut Document) {
     let instances = settings

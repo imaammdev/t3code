@@ -22,14 +22,32 @@ pub(super) struct Lanes {
     pub titles: Query,
 }
 
+/// How long an agent is kept with nothing to do, by whether it can take a
+/// conversation up again.
+#[derive(Deserialize)]
+pub(super) struct Idle {
+    pub resumable: u64,
+    pub other: u64,
+}
+
+/// What is said when the folder of a thread is gone; its path follows.
+#[derive(Deserialize)]
+pub(super) struct Missing {
+    pub code: String,
+    pub message: String,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Data {
+    pub missing_folder: Missing,
+    pub idle_minutes: Idle,
     pub capabilities: Value,
     /// Cancels the work that ended with the server process doing it.
     pub lost: Query,
     writes: HashMap<String, Vec<Query>>,
     positions: Positions,
+    pub handoff: super::handoff::Limits,
     /// How long a message may be, in the units JavaScript counts.
     pub max_input_length: usize,
     pub claims: Lanes,
@@ -209,9 +227,16 @@ pub(in crate::commands) fn project(connection: &Connection, fact: &Fact) -> Resu
         "run-attempt.created" => "run-attempt.updated",
         kind => kind,
     };
+    let kind = match payload.get("bodyOmitted").is_some() {
+        true => "context-handoff.updated bodyOmitted",
+        false => kind,
+    };
     let queries = (DATA.writes.get(kind))
         .ok_or_else(|| ReadError::Document(format!("no rows keep {kind}")))?;
-    let (stored, at) = (Value::from(payload.to_string()), Value::from(&*fact.at));
+    let (stored, at) = (
+        Value::from(super::without(payload.clone(), "bodyOmitted").to_string()),
+        Value::from(&*fact.at),
+    );
     let mut more: Vec<(&str, Value)> = vec![
         ("payload", stored),
         ("occurredAt", at),

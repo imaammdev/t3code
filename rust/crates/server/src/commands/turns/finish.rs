@@ -49,8 +49,40 @@ fn closed(row: &Value, status: &str, at: &str) -> Value {
     row
 }
 
-/// Ends a run that is at work, from what its rows say is open.
-pub fn plan(connection: &Connection, run: &Value, end: &End, at: &str) -> Result<Plan, Refusal> {
+/// Ends the turn of an attempt that another one took the place of.
+pub fn superseded(
+    connection: &Connection,
+    run: &str,
+    attempt: &Value,
+    end: &End,
+    at: &str,
+) -> Result<Plan, Refusal> {
+    let run = state::find(connection, "runs", &run.into())?;
+    let attempt = state::find(connection, "run_attempts", attempt)?;
+    let (Some(run), Some(attempt)) = (run, attempt) else {
+        return Ok(Plan::default());
+    };
+    if attempt["status"] != "superseded" {
+        return Ok(Plan::default());
+    }
+    let run = with(
+        &run,
+        json!({ "activeAttemptId": attempt["id"], "rootNodeId": attempt["rootNodeId"] }),
+    );
+    let (facts, _) = open_work(connection, &run, end, at)?;
+    Ok(Plan {
+        facts,
+        ..Plan::default()
+    })
+}
+
+/// Ends what the attempt of a run left open, and the provider's turn with it.
+fn open_work(
+    connection: &Connection,
+    run: &Value,
+    end: &End,
+    at: &str,
+) -> Result<(Vec<Fact>, Option<Value>), Refusal> {
     const OPEN: &str = "('pending', 'running', 'waiting')";
     let thread = thread::text(&run["threadId"]);
     let (run_id, root) = (thread::text(&run["id"]), &run["rootNodeId"]);
@@ -100,7 +132,7 @@ pub fn plan(connection: &Connection, run: &Value, end: &End, at: &str) -> Result
         }
     }
     for node in &nodes {
-        let is_closed = node["id"] == *root || node["status"] == "waiting";
+        let is_closed = node["kind"] == "root_turn" || node["status"] == "waiting";
         if is_closed || node["kind"] == "todo_list" {
             continue;
         }
@@ -129,13 +161,11 @@ pub fn plan(connection: &Connection, run: &Value, end: &End, at: &str) -> Result
         }
         push("turn-item.updated", about, closed(item, "interrupted", at));
     }
-    let provider_thread = state::get(connection, "provider_threads", &run["providerThreadId"])?;
-    let attempt = state::get(connection, "run_attempts", &run["activeAttemptId"])?;
     let turns = "AND status IN ('pending', 'running') ORDER BY ordinal";
     let turns = state::of_thread(connection, "provider_turns", thread, turns)?;
     let turn = turns
         .into_iter()
-        .find(|turn| turn["runAttemptId"] == attempt["id"]);
+        .find(|turn| turn["runAttemptId"] == run["activeAttemptId"]);
     if let Some(turn) = &turn {
         let fields = json!({
             "status": end.status,
@@ -145,11 +175,23 @@ pub fn plan(connection: &Connection, run: &Value, end: &End, at: &str) -> Result
             },
         });
         let about = about_node(run, root);
-        push("provider-turn.updated", about.clone(), with(turn, fields));
+        push("provider-turn.updated", about, with(turn, fields));
+    }
+    Ok((facts, turn))
+}
+
+/// Ends a run that is at work, from what its rows say is open.
+pub fn plan(connection: &Connection, run: &Value, end: &End, at: &str) -> Result<Plan, Refusal> {
+    let (mut facts, turn) = open_work(connection, run, end, at)?;
+    let (thread, root) = (thread::text(&run["threadId"]), &run["rootNodeId"]);
+    let mut push = |kind, about, payload| facts.push(fact(kind, thread, about, payload, at));
+    let provider_thread = state::get(connection, "provider_threads", &run["providerThreadId"])?;
+    let attempt = state::get(connection, "run_attempts", &run["activeAttemptId"])?;
+    if turn.is_some() {
         let fields = json!({ "updatedAt": at });
         push(
             "provider-thread.updated",
-            about,
+            about_node(run, root),
             with(&provider_thread, fields),
         );
     }
@@ -160,10 +202,9 @@ pub fn plan(connection: &Connection, run: &Value, end: &End, at: &str) -> Result
         with(&attempt, ended.clone()),
     );
     if end.status == "interrupted" {
-        let asked = items
-            .iter()
-            .find(|item| item["type"] == "run_interrupt_request");
-        let why = asked.and_then(|item| item["message"].as_str());
+        let asked = ids::signal_item(thread::text(&run["id"]), "interrupt-request");
+        let asked = state::find(connection, "turn_items", &asked.into())?;
+        let why = asked.as_ref().and_then(|item| item["message"].as_str());
         let result = interrupt_result(run, why.unwrap_or(STOPPED_BY_USER), at);
         push("turn-item.updated", about_run(run), result);
     }
@@ -209,7 +250,13 @@ pub fn unopened(
     message: &str,
     at: &str,
 ) -> Result<Plan, Refusal> {
-    let failure = End::failed("provider_error", message).failure;
+    let mut failure = End::failed("provider_error", message).failure;
+    let missing = &ledger::DATA.missing_folder;
+    if let Some(failure) = failure.as_mut()
+        && message.starts_with(&missing.message)
+    {
+        failure["code"] = missing.code.as_str().into();
+    }
     let item = signal(
         run,
         "provider-session-open-failure",

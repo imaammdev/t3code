@@ -61,7 +61,7 @@ const shown = [];
 const conversation = async (name, model, runtimeMode = "full-access") => {
   const threadId = `thread:client-${name}`;
   const modelSelection = { instanceId: "devReplay", model };
-  // The clients start a thread with `launchThread`, which is not ported.
+  // The clients start a thread with `launchThread`: see client-launches.mjs.
   const made = await client.run(send, {
     type: "thread.create",
     commandId: `client-${name}`,

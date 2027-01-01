@@ -879,6 +879,93 @@
         ]
       }
     ],
+    "context-handoff.updated": [
+      {
+        "sql": "\n              INSERT INTO orchestration_v2_projection_context_handoffs (\n                context_handoff_id,\n                thread_id,\n                target_run_id,\n                to_provider_thread_id,\n                strategy,\n                status,\n                updated_at,\n                payload_json\n              )\n              VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n              )\n              ON CONFLICT(context_handoff_id)\n              DO UPDATE SET\n                thread_id = excluded.thread_id,\n                target_run_id = excluded.target_run_id,\n                to_provider_thread_id = excluded.to_provider_thread_id,\n                strategy = excluded.strategy,\n                status = excluded.status,\n                updated_at = excluded.updated_at,\n                payload_json = excluded.payload_json\n            ",
+        "params": [
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          },
+          {
+            "bind": "targetRunId"
+          },
+          {
+            "bind": "toProviderThreadId"
+          },
+          {
+            "bind": "strategy"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "updatedAt"
+          },
+          {
+            "bind": "payload"
+          }
+        ]
+      },
+      {
+        "sql": "\n  UPDATE orchestration_v2_projection_threads\n  SET updated_at = ?\n  WHERE thread_id = ?\n",
+        "params": [
+          {
+            "bind": "occurredAt"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      }
+    ],
+    "context-handoff.updated bodyOmitted": [
+      {
+        "sql": "\n                UPDATE orchestration_v2_projection_context_handoffs\n                SET target_run_id = ?,\n                  to_provider_thread_id = ?,\n                  strategy = ?,\n                  status = ?,\n                  updated_at = ?,\n                  payload_json = CASE\n                    WHEN json_type(payload_json, '$.history') IS NULL THEN json_set(?, '$.summaryText', payload_json -> '$.summaryText')\n                    ELSE json_set(json_set(?, '$.summaryText', payload_json -> '$.summaryText'), '$.history', payload_json -> '$.history')\n                  END\n                WHERE context_handoff_id = ? AND thread_id = ?\n              ",
+        "params": [
+          {
+            "bind": "targetRunId"
+          },
+          {
+            "bind": "toProviderThreadId"
+          },
+          {
+            "bind": "strategy"
+          },
+          {
+            "bind": "status"
+          },
+          {
+            "bind": "updatedAt"
+          },
+          {
+            "bind": "payload"
+          },
+          {
+            "bind": "payload"
+          },
+          {
+            "bind": "id"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      },
+      {
+        "sql": "\n  UPDATE orchestration_v2_projection_threads\n  SET updated_at = ?\n  WHERE thread_id = ?\n",
+        "params": [
+          {
+            "bind": "occurredAt"
+          },
+          {
+            "bind": "threadId"
+          }
+        ]
+      }
+    ],
     "checkpoint-scope.created": [
       {
         "sql": "\n              INSERT INTO orchestration_v2_projection_checkpoint_scopes (\n                scope_id,\n                thread_id,\n                run_id,\n                node_id,\n                provider_thread_id,\n                kind,\n                ordinal_within_parent,\n                advances_app_run_count,\n                created_at,\n                payload_json\n              )\n              VALUES (\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?,\n                ?\n              )\n              ON CONFLICT(scope_id)\n              DO UPDATE SET\n                thread_id = excluded.thread_id,\n                run_id = excluded.run_id,\n                node_id = excluded.node_id,\n                provider_thread_id = excluded.provider_thread_id,\n                kind = excluded.kind,\n                ordinal_within_parent = excluded.ordinal_within_parent,\n                advances_app_run_count = excluded.advances_app_run_count,\n                created_at = excluded.created_at,\n                payload_json = excluded.payload_json\n            ",
@@ -1297,6 +1384,33 @@
         }
       ]
     }
+  },
+  "idleMinutes": {
+    "resumable": 2,
+    "other": 30
+  },
+  "handoff": {
+    "kinds": [
+      "user_message",
+      "assistant_message",
+      "command_execution",
+      "dynamic_tool",
+      "web_search",
+      "error",
+      "run_interrupt_result",
+      "file_change",
+      "proposed_plan"
+    ],
+    "toolKinds": ["command_execution", "dynamic_tool", "web_search", "file_change"],
+    "toolItems": 256,
+    "inputLength": 2000,
+    "outputLength": 2000,
+    "tokenCap": 16000,
+    "byteCap": 64000
+  },
+  "missingFolder": {
+    "code": "t3_workspace_missing",
+    "message": "This thread's workspace folder no longer exists or is not a directory: "
   },
   "maxInputLength": 120000
 }

@@ -1,0 +1,24 @@
+{
+  "stages": ["fetch", "checkout", "submodules", "setup-script", "agent"],
+  "detailLength": 200,
+  "errorLength": 1000,
+  "retentionSeconds": 30,
+  "temporaryBranch": "^(?:t3[-/][0-9a-f]{8}|t3code(?:[-/][0-9a-f]{8}|\\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}))$",
+  "temporaryPrefix": "t3",
+  "flattened": [
+    ["t3/0123abcd", "t3-0123abcd"],
+    ["t3code/0123abcd", "t3-0123abcd"],
+    ["t3code/0b0e7c52-55d8-4f6e-9a5b-0123456789ab", "t3-0b0e7c52"]
+  ],
+  "failureCode": "workspace_preparation_failed",
+  "fetch": {
+    "minutes": 5,
+    "slowBytes": "1000",
+    "slowSeconds": "30",
+    "dropped": [
+      "^(?:error: RPC failed; curl \\d+ |fatal: unable to access .+: Operation too slow\\b)",
+      "^(?:(?:kex|ssh)_exchange_identification: .*\\bConnection (?:closed|reset) by\\b|Connection (?:closed|reset) by \\S+ port \\d+|Connection to \\S+ closed by remote host\\b|Read from remote host \\S+: Connection reset by peer\\b|client_loop: (?:send disconnect|ssh_packet_write_poll): )"
+    ]
+  },
+  "preparation": "Preparing workspace"
+}

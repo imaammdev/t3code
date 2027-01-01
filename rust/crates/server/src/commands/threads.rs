@@ -3,7 +3,7 @@
 
 use super::commit::{Draft, Effect, Plan};
 use super::delete;
-use super::turns::{control, dispatch};
+use super::turns::{control, dispatch, prepare, queue};
 use super::*;
 use crate::auth::from_iso;
 use crate::shell;
@@ -119,17 +119,30 @@ pub(super) fn decide(
     payload: &Value,
     now: EpochMillis,
     settings: impl Fn() -> Settings,
+    held: bool,
 ) -> Result<Plan, Refusal> {
     match call.kind {
         "thread.create" => create(connection, call, payload, now, settings),
         "thread.visit" => visit(connection, call, payload, now),
         "thread.delete" => delete::decide(connection, call, payload, now),
         "thread.archive" | "thread.unarchive" => archive(connection, call, now),
-        "message.dispatch" => dispatch::decide(connection, call, payload, now, settings),
+        "message.dispatch" => dispatch::decide(connection, call, payload, now, settings, held),
+        "prepared-run.progress" | "prepared-run.release" | "prepared-run.fail" => {
+            prepare::decide(connection, call, payload, now, settings)
+        }
+        "prepared-run.retry" => prepare::decide_retry(connection, call, payload, now),
         "run.interrupt" => control::decide_interrupt(connection, call, payload, now),
         "thread.stop" => control::decide_stop(connection, call, payload, now),
         "runtime-request.respond" => control::decide_respond(connection, call, payload, now),
         "queue.resume" => control::decide_resume(connection, call, now),
+        "queued-run.start" => queue::decide_start(connection, call, payload, now, settings),
+        "queued-run.reorder" => queue::decide_reorder(connection, call, payload, now),
+        "queued-run.edit" => queue::decide_edit(connection, call, payload, now, settings),
+        "queued-message.promote-to-steer" => {
+            queue::decide_promote(connection, call, payload, now, settings)
+        }
+        "thread.user-input.dismiss" => control::decide_dismiss(connection, call, payload),
+        "provider-session.detach" => control::decide_detach(connection, call, payload, now),
         "queued-run.cancel" => control::decide_cancel(connection, call, payload, now),
         _ => {
             let thread = stored(connection, call.thread)?;
@@ -156,13 +169,8 @@ fn create(
     now: EpochMillis,
     settings: impl Fn() -> Settings,
 ) -> Result<Plan, Refusal> {
-    for (field, what) in [
-        ("importedNativeThread", "importing a provider's own thread"),
-        ("initialMessage", "starting a thread with a message"),
-    ] {
-        if given(payload, field).is_some() {
-            return Err(Refusal::unported(what));
-        }
+    if given(payload, "importedNativeThread").is_some() {
+        return Err(Refusal::unported("importing a provider's own thread"));
     }
     match thread::stored_thread(connection, call.thread) {
         Err(ThreadError::NotFound) => {}
@@ -178,7 +186,7 @@ fn create(
             ));
         }
     }
-    let now = to_iso(now);
+    let (sent_at, now) = (now, to_iso(now));
     let selection = &payload["modelSelection"];
     let mut thread = json!({
         "createdBy": "user",
@@ -218,18 +226,36 @@ fn create(
     }
     // Clients hide groups while the setting is off, so one is not kept then.
     if let Some(group) = given(payload, "group")
-        && groups_are_on(settings)
+        && groups_are_on(&settings)
     {
         thread["group"] = group.clone();
     }
+    let mut plan = match first_message(payload) {
+        Some(message) => {
+            let thread = thread.clone();
+            dispatch::send(connection, call, &message, thread, sent_at, settings, false)?
+        }
+        None => Plan::default(),
+    };
     let change = Change {
         thread,
         undefined: Vec::new(),
     };
-    Ok(Plan {
-        drafts: vec![change.into_draft("thread.created")],
-        ..Plan::default()
-    })
+    plan.drafts.push(change.into_draft("thread.created"));
+    Ok(plan)
+}
+
+/// The message a thread is made with, as sending it would say.
+fn first_message(payload: &Value) -> Option<Value> {
+    let mut message = given(payload, "initialMessage")?.clone();
+    let strategy = message.as_object_mut()?.shift_remove("workspaceStrategy");
+    message["modelSelection"] = payload["modelSelection"].clone();
+    message["creationSource"] = payload["creationSource"].clone();
+    message["dispatchMode"] = match strategy {
+        Some(strategy) => json!({ "type": "defer_start", "workspaceStrategy": strategy }),
+        None => json!({ "type": "start_immediately" }),
+    };
+    Some(message)
 }
 
 /// Records that the user saw a thread, and that they opened it.
@@ -412,7 +438,7 @@ fn mutate(
 ) -> Result<Plan, Refusal> {
     let kind = call.kind;
     if kind == "thread.group.set"
-        && let Some(plan) = check_group(call, payload, &thread, settings)?
+        && let Some(plan) = check_group(call, payload, &thread, &settings)?
     {
         return Ok(plan);
     }
@@ -635,7 +661,12 @@ fn mutate(
         "thread.metadata.update" => {
             update_metadata(payload, &was, &mut change, &at)?;
             if change.thread["worktreePath"] != was["worktreePath"] {
-                refuse_at_work(connection, call.thread)?;
+                // A run that waits for its folder is given one this way.
+                if has_run(connection, call.thread, "'starting', 'running', 'waiting'")? {
+                    return Err(Refusal::unported(
+                        "changing the folder while the thread has a turn at work",
+                    ));
+                }
                 ends = Some("Workspace changed.");
             }
             if change.thread["title"] != was["title"] {
@@ -669,6 +700,31 @@ fn mutate(
         "thread.interaction-mode.set" => {
             change.set("interactionMode", payload["interactionMode"].clone());
             "thread.interaction-mode-updated"
+        }
+        "thread.model-selection.set" => {
+            let (settings, model) = (settings(), &payload["modelSelection"]);
+            let instance = thread::text(&model["instanceId"]);
+            if !settings.knows_provider(instance) {
+                let message =
+                    format!("No orchestration provider adapter is registered for {instance}.");
+                let command = call.command;
+                let cause = json!({
+                    "name": "OrchestratorProviderAdapterError",
+                    "message": format!(
+                        "Provider adapter failed while dispatching orchestration command {command}."
+                    ),
+                    "cause": { "name": "ProviderAdapterRegistryLookupError", "message": message },
+                });
+                return Err(Refusal::Told { message, cause });
+            }
+            dispatch::refuse_unrunnable(&settings, model)?;
+            if model["instanceId"] != was["providerInstanceId"] {
+                return Err(Refusal::unported(
+                    "handing a conversation over to another provider",
+                ));
+            }
+            change.set("modelSelection", model.clone());
+            "thread.model-selection-updated"
         }
         kind => {
             return Err(Refusal::Unported(format!(

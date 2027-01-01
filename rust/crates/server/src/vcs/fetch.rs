@@ -21,7 +21,7 @@ const COOLDOWN: Duration = Duration::from_secs(30);
 const MAX_COOLDOWN: Duration = Duration::from_secs(15 * 60);
 
 /// Keeps git and ssh from asking a person who is not there.
-const QUIET: [(&str, &str); 4] = [
+pub(super) const QUIET: [(&str, &str); 4] = [
     ("GCM_INTERACTIVE", "never"),
     ("GIT_TERMINAL_PROMPT", "0"),
     ("SSH_ASKPASS", ""),
@@ -195,7 +195,7 @@ fn environment<'a>(
     env
 }
 
-fn askpass() -> String {
+pub(super) fn askpass() -> String {
     match std::env::var("T3CODE_GIT_PRESERVE_ASKPASS").as_deref() {
         Ok("1") => std::env::var("GIT_ASKPASS").unwrap_or_default(),
         _ => String::new(),

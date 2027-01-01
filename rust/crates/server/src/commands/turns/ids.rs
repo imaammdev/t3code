@@ -48,6 +48,11 @@ pub fn root_node(run: &str) -> String {
     joined("node", &["run", &digest(run)])
 }
 
+/// The node a later attempt of a run works on.
+pub fn root_node_again(run: &str, attempt: i64) -> String {
+    joined("node", &["run", &digest(run), &attempt.to_string()])
+}
+
 pub fn scope(thread: &str) -> String {
     joined("checkpoint-scope", &["thread", thread, "name", "root"])
 }
@@ -118,6 +123,21 @@ pub fn plan(thread: &str, driver: &str, run: &str) -> String {
     joined(
         "plan",
         &["thread", thread, "provider", driver, "run", run, &unique],
+    )
+}
+
+pub fn handoff(thread: &str, from: &str, to: &str) -> String {
+    let unique = Uuid::new_v4().to_string();
+    let to = [
+        "from-provider-instance",
+        from,
+        "to-provider-instance",
+        to,
+        &unique,
+    ];
+    joined(
+        "context-handoff",
+        &[&["thread", thread][..], &to[..]].concat(),
     )
 }
 

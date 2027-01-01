@@ -32,8 +32,10 @@ pub enum Order {
         is_last: bool,
         done: Done,
     },
+    /// `over` is let go of when the turn has ended and its end is written.
     Interrupt {
         turn: String,
+        over: Option<oneshot::Sender<()>>,
         done: Done,
     },
     Respond {
@@ -89,6 +91,8 @@ struct Turn {
     /// When the agent is ended if it has not stopped by then.
     stop_by: Option<Instant>,
     accepts_all: bool,
+    /// Held by whoever waits for the end of the turn.
+    over: Option<oneshot::Sender<()>>,
 }
 
 pub struct Session {
@@ -103,6 +107,8 @@ pub struct Session {
     record: Value,
     questions: usize,
     turn: Option<Turn>,
+    /// When the agent is let go if it gets nothing to do until then.
+    idle_by: Option<Instant>,
 }
 
 enum Next {
@@ -152,6 +158,12 @@ fn capabilities(agent: &Value, models: &Value) -> Value {
     capabilities
 }
 
+/// What goes along with a prompt, and what is written once it was sent.
+struct Told {
+    context: String,
+    later: Vec<Fact>,
+}
+
 /// What a run needs to start.
 struct Opening {
     run: Value,
@@ -179,6 +191,7 @@ impl Session {
             record: Value::Null,
             questions: 0,
             turn: None,
+            idle_by: None,
         };
         tokio::spawn(session.work(received));
         orders
@@ -186,13 +199,17 @@ impl Session {
 
     async fn work(mut self, mut orders: mpsc::UnboundedReceiver<Order>) {
         loop {
-            let due = self.turn.as_ref().and_then(|turn| {
+            let working = self.turn.as_ref().and_then(|turn| {
                 let text = turn.filter.next_due().map(|due| {
                     let wait = u64::try_from(due - now_millis()).unwrap_or(0);
                     Instant::now() + Duration::from_millis(wait)
                 });
                 text.into_iter().chain(turn.stop_by).min()
             });
+            let due = match self.turn.is_some() {
+                true => working,
+                false => self.idle_by,
+            };
             let next = {
                 let sleep = async {
                     match due {
@@ -223,8 +240,8 @@ impl Session {
                     let started = self.begin(&run, is_last).await;
                     let _ = done.send(started);
                 }
-                Next::Order(Some(Order::Interrupt { turn, done })) => {
-                    let _ = done.send(self.interrupt(&turn).await);
+                Next::Order(Some(Order::Interrupt { turn, over, done })) => {
+                    let _ = done.send(self.interrupt(&turn, over).await);
                 }
                 Next::Order(Some(Order::Respond { request, done })) => {
                     let _ = done.send(self.respond(&request));
@@ -238,6 +255,12 @@ impl Session {
                     return;
                 }
                 Next::Agent(Some(incoming)) => self.hear(incoming).await,
+                Next::Due if self.turn.is_none() => {
+                    if let Err(reason) = self.stop(&End::of("interrupted")).await {
+                        eprintln!("letting an idle agent go: {reason}");
+                    }
+                    return;
+                }
                 Next::Due => self.due().await,
             }
         }
@@ -301,6 +324,9 @@ impl Session {
             .ok_or("The provider for this thread is disabled or cannot run here.")?;
         let cwd = thread::text(&opening.scope["cwd"]);
         if self.agent.is_none() {
+            if !Path::new(cwd).is_dir() {
+                return Err(format!("{}{cwd}", ledger::DATA.missing_folder.message));
+            }
             let (agent, incoming) = Agent::start(&launch, Path::new(cwd))
                 .map_err(|error| format!("The agent could not be started: {error}"))?;
             let opened = async {
@@ -407,18 +433,19 @@ impl Session {
         }
         let native = format!("{}:turn:{}", self.native, opening.turns + 1);
         let id = ids::provider_turn(DRIVER, &ids::scoped(&self.instance, &native));
-        let Some(run) = self.opened(&opening, &id, &native).await? else {
+        let text = self.message(&run).await?;
+        let opened = self.opened(&opening, &text, &id, &native).await?;
+        let Some((run, besides)) = opened else {
             // It was interrupted meanwhile. An agent nothing was asked of is let go.
             if !was_open {
                 self.agent = None;
             }
             return Ok(());
         };
-        let message = self.message(&run).await?;
         let agent = self.agent().ok_or("The agent ended.")?;
         let prompt = json!({
             "sessionId": self.native,
-            "prompt": [{ "type": "text", "text": message }],
+            "prompt": [{ "type": "text", "text": handoff::prompt(&besides.context, &text) }],
         });
         let call = agent.send("session/prompt", prompt);
         let mode = self
@@ -439,7 +466,16 @@ impl Session {
             todo: None,
             asked: HashMap::new(),
             stop_by: None,
+            over: None,
         });
+        if !besides.later.is_empty() && !self.write(besides.later).await {
+            // It was stopped while the prompt was on its way.
+            if let Some((agent, _)) = self.agent.take() {
+                agent.stop();
+            }
+            self.turn = None;
+            return Ok(());
+        }
         if let Err(error) = call {
             self.end_turn(&End::failed("transport_error", &told(&error)))
                 .await;
@@ -447,12 +483,12 @@ impl Session {
         Ok(())
     }
 
-    async fn message(&self, run: &Value) -> Result<Value, String> {
+    async fn message(&self, run: &Value) -> Result<String, String> {
         let id = run["userMessageId"].clone();
         self.commands
             .record_aside(move |connection, _| {
                 let message = state::get(connection, "messages", &id)?;
-                Ok((Plan::default(), message["text"].clone()))
+                Ok((Plan::default(), thread::text(&message["text"]).to_owned()))
             })
             .await
     }
@@ -462,9 +498,11 @@ impl Session {
     async fn opened(
         &self,
         opening: &Opening,
+        text: &str,
         turn: &str,
         native_turn: &str,
-    ) -> Result<Option<Value>, String> {
+    ) -> Result<Option<(Value, Told)>, String> {
+        let text = text.to_owned();
         let (run, thread) = (opening.run.clone(), opening.thread.clone());
         let (record, instance) = (self.record.clone(), self.instance.clone());
         let (native, ordinal) = (self.native.clone(), opening.turns + 1);
@@ -500,6 +538,7 @@ impl Session {
                     json!({
                         "nativeThreadRef": reference(&native, "strong"),
                         "status": "active",
+                        "lastRunOrdinal": run["ordinal"],
                         "contextUsage": null,
                         "nativeMetadata": { "itemIdentityVersion": 2 },
                         "updatedAt": at,
@@ -507,7 +546,12 @@ impl Session {
                 );
                 push("provider-thread.updated", &about, opened.clone());
                 let running = json!({ "status": "running", "startedAt": at });
-                let run = with(&run, running.clone());
+                // One that begins again after it was steered started before.
+                let since = match run["startedAt"].is_null() {
+                    true => at.into(),
+                    false => run["startedAt"].clone(),
+                };
+                let run = with(&run, json!({ "status": "running", "startedAt": since }));
                 push("run.updated", &about_run(&run), run.clone());
                 let attempt = state::get(connection, "run_attempts", &run["activeAttemptId"])?;
                 let mut attempt = with(&attempt, running.clone());
@@ -519,6 +563,27 @@ impl Session {
                 push("run-attempt.updated", &about_run(&run), attempt.clone());
                 let node = state::get(connection, "nodes", &run["rootNodeId"])?;
                 push("node.updated", &about_run(&run), with(&node, running));
+                let told = handoff::of_run(connection, &run, &native, &text, at)?;
+                let about_handoff = json!({
+                    "runId": run["id"], "providerInstanceId": instance,
+                });
+                for handoff in told.offered {
+                    push("context-handoff.updated", &about_handoff, handoff);
+                }
+                // What the agent is told besides is known to have arrived only
+                // after the prompt went out, and the turn begins with that.
+                let mut later = Vec::new();
+                let waits = !told.delivered.is_empty();
+                let mut push = |kind, about: &Value, payload| {
+                    let fact = fact(kind, thread_id, about.clone(), payload, at);
+                    match waits {
+                        true => later.push(fact),
+                        false => facts.push(fact),
+                    }
+                };
+                for handoff in told.delivered {
+                    push("context-handoff.updated", &about_handoff, handoff);
+                }
                 let about = about_node(&run, &run["rootNodeId"]);
                 let turn = json!({
                     "id": turn,
@@ -545,15 +610,20 @@ impl Session {
                     facts,
                     ..Plan::default()
                 };
-                Ok((plan, Some(run)))
+                let told = Told {
+                    context: told.context,
+                    later,
+                };
+                Ok((plan, Some((run, told))))
             })
             .await
     }
 
     /// Writes what happened in the turn, while its run is still at work.
-    async fn write(&self, facts: Vec<Fact>) {
+    /// Whether it still was.
+    async fn write(&self, facts: Vec<Fact>) -> bool {
         let Some(turn) = self.turn.as_ref().filter(|_| !facts.is_empty()) else {
-            return;
+            return true;
         };
         let run = thread::text(&turn.run["id"]).to_owned();
         let attempt = turn.run["activeAttemptId"].clone();
@@ -564,11 +634,12 @@ impl Session {
                 facts,
                 ..Plan::default()
             };
-            Ok((plan, ()))
+            Ok((plan, is_current))
         });
-        if let Err(reason) = written.await {
+        written.await.unwrap_or_else(|reason| {
             eprintln!("what an agent did was not saved: {reason}");
-        }
+            true
+        })
     }
 
     async fn tell(&mut self, facts: Vec<Fact>) {
@@ -608,9 +679,16 @@ impl Session {
         let at = to_iso(now_millis());
         let facts = turn.close_text(&self.instance, &at);
         self.tell(facts).await;
-        let Some(turn) = self.turn.take() else {
+        let Some(mut turn) = self.turn.take() else {
             return;
         };
+        let over = turn.over.take();
+        let can_resume = self.record["capabilities"]["threads"]["canReadThreadSnapshot"] == true;
+        let minutes = match can_resume {
+            true => ledger::DATA.idle_minutes.resumable,
+            false => ledger::DATA.idle_minutes.other,
+        };
+        self.idle_by = Some(Instant::now() + Duration::from_secs(minutes * 60));
         let end = End {
             status: end.status,
             failure: end.failure.clone(),
@@ -620,17 +698,22 @@ impl Session {
         let written = self.commands.record_aside(move |connection, at| {
             let plan = match finish::current(connection, &run, &attempt)? {
                 Some(run) => finish::plan(connection, &run, &end, at)?,
-                None => Plan::default(),
+                None => finish::superseded(connection, &run, &attempt, &end, at)?,
             };
             Ok((plan, ()))
         });
         if let Err(reason) = written.await {
             eprintln!("the end of a turn was not saved: {reason}");
         }
+        drop(over);
     }
 
     /// `provider-turn.interrupt`. A turn that ended meanwhile needs none.
-    async fn interrupt(&mut self, turn_id: &str) -> Result<(), String> {
+    async fn interrupt(
+        &mut self,
+        turn_id: &str,
+        over: Option<oneshot::Sender<()>>,
+    ) -> Result<(), String> {
         let native = self.native.clone();
         let Some((agent, _)) = &self.agent else {
             return Ok(());
@@ -639,6 +722,7 @@ impl Session {
             return Ok(());
         };
         turn.stop_by = Some(Instant::now() + STOPPING);
+        turn.over = over.or(turn.over.take());
         for (_, asked) in turn.asked.drain() {
             agent.answer(&asked.call, asked.turned_down());
         }

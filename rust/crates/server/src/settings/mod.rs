@@ -85,6 +85,22 @@ impl Settings {
         field(&self.0, key)
     }
 
+    /// A setting as a project has it.
+    pub fn of_project(&self, project: &str, key: &str) -> &Value {
+        let own = &self.get("projectSettingsOverrides")[project];
+        own.get(key).unwrap_or_else(|| self.get(key))
+    }
+
+    pub fn allows(&self, project: &str, instance: &str) -> bool {
+        providers::is_enabled_for(&self.0, project, instance)
+    }
+
+    /// Whether a provider is one that exists, turned on or not.
+    pub fn knows_provider(&self, instance: &str) -> bool {
+        !self.get("providerInstances")[instance].is_null()
+            || !RULES["displayNames"][instance].is_null()
+    }
+
     pub fn git_fetch_interval(&self) -> std::time::Duration {
         std::time::Duration::from_millis(activity::git_fetch_interval(&self.0))
     }

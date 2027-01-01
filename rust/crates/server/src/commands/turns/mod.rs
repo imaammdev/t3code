@@ -10,12 +10,16 @@ pub(super) mod control;
 mod diff;
 pub(super) mod dispatch;
 mod finish;
+mod handoff;
 mod ids;
 pub(super) mod ledger;
+pub(super) mod prepare;
+pub(super) mod queue;
 mod recovery;
 mod search;
 mod session;
 mod state;
+pub(super) mod steer;
 mod streaming;
 #[cfg(test)]
 mod tests;
@@ -60,6 +64,16 @@ impl Turns {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+}
+
+pub(super) fn run_now(connection: &Connection, id: &str) -> Result<Option<Value>, Refusal> {
+    state::find(connection, "runs", &id.into())
+}
+
+pub(super) fn is_at_work(connection: &Connection, thread: &str) -> Result<bool, Refusal> {
+    Ok(state::runs(connection, thread)?
+        .iter()
+        .any(state::is_at_work))
 }
 
 /// A document with some of its fields replaced.
@@ -175,7 +189,7 @@ fn capture(run: &Value, scope: &Value) -> Effect {
 impl Commands {
     /// Writes what this server itself has to say about a thread's turns, and
     /// answers what `decide` found.
-    fn record<T>(
+    pub(super) fn record<T>(
         &self,
         command: Option<&str>,
         decide: impl FnOnce(&Connection, &str) -> Result<(Plan, T), Refusal>,

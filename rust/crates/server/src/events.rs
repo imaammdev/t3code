@@ -219,7 +219,17 @@ impl Event {
             .collect();
         let mut payload = thread::event_payload(kind, root, payload).map_err(unread)?;
         if let Some(fields) = payload.as_object_mut() {
-            fields.retain(|field, _| !filled.contains(field));
+            fields.retain(|field, value| {
+                // The original looks for these at the end of a turn, and tells
+                // of none by saying so.
+                let is_told = kind == "provider-thread.updated"
+                    && field == "pendingBackgroundTasks"
+                    && written["status"] == "idle";
+                if is_told && filled.contains(field) {
+                    *value = Value::Null;
+                }
+                is_told || !filled.contains(field)
+            });
         }
         event.insert("payload".into(), payload);
         Ok(Some(Self {

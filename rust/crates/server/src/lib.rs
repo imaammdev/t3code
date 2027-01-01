@@ -27,4 +27,5 @@ pub mod trace_diagnostics;
 pub mod vcs;
 pub mod watch;
 pub mod workspace;
+pub mod worktree_setup;
 pub mod ws;

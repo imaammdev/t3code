@@ -23,6 +23,7 @@ fn key(table: &str) -> &'static str {
         "turn_items" => "turn_item_id",
         "checkpoint_scopes" => "scope_id",
         "checkpoints" => "checkpoint_id",
+        "context_handoffs" => "context_handoff_id",
         other => unreachable!("{other} has no rows here"),
     }
 }
@@ -76,11 +77,14 @@ pub fn is_at_work(run: &Value) -> bool {
     )
 }
 
+/// Picks the sessions that a thread uses.
+pub const BOUND: &str = "AND EXISTS (
+    SELECT 1 FROM orchestration_v2_projection_provider_session_bindings AS binding
+    WHERE binding.thread_id = ?1 AND binding.provider_session_id
+      = orchestration_v2_projection_provider_sessions.provider_session_id)";
+
 /// The sessions of a thread that have not ended.
 pub fn live_sessions(connection: &Connection, thread: &str) -> Result<Vec<Value>, Refusal> {
-    let also = "AND status <> 'stopped' AND EXISTS (
-        SELECT 1 FROM orchestration_v2_projection_provider_session_bindings AS binding
-        WHERE binding.thread_id = ?1 AND binding.provider_session_id
-          = orchestration_v2_projection_provider_sessions.provider_session_id)";
-    of_thread(connection, "provider_sessions", thread, also)
+    let also = format!("AND status <> 'stopped' {BOUND}");
+    of_thread(connection, "provider_sessions", thread, &also)
 }

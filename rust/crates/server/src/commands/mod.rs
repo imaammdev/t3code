@@ -8,6 +8,7 @@
 mod cleanup;
 mod commit;
 mod delete;
+pub mod launch;
 pub mod managed;
 mod opens;
 mod projects;
@@ -32,6 +33,7 @@ use crate::ownership::{NotOwned, Ownership};
 use crate::settings::{Settings, SettingsStore};
 use crate::shell::{Object, Query, ReadError, run};
 use crate::thread::{self, ThreadError};
+use crate::worktree_setup::Setups;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -120,7 +122,15 @@ impl Call<'_> {
     /// An error the original reports with only a reason for its cause.
     fn refused(&self, reason: impl Into<String>) -> Refusal {
         let message = reason.into();
-        let cause = self.failed(message.as_str().into());
+        let mut cause = self.failed(message.as_str().into());
+        if self.kind == "queued-run.edit" {
+            // The original says for these that no file of theirs was taken.
+            let Self { command, kind, .. } = self;
+            cause["name"] = "OrchestratorCommandRejectedError".into();
+            cause["message"] =
+                format!("Orchestration command {kind} ({command}) was rejected before commit.")
+                    .into();
+        }
         Refusal::Told { message, cause }
     }
 
@@ -184,6 +194,22 @@ impl Refusal {
     }
 }
 
+/// What a command that was carried out reached.
+#[derive(Clone, Copy)]
+struct Done {
+    sequence: i64,
+    /// Whether it had been carried out before.
+    is_replayed: bool,
+}
+
+/// Whether a message goes to the turn at work, in front of those that wait.
+fn starts_over(payload: &Value) -> bool {
+    !matches!(
+        payload["dispatchMode"]["type"].as_str(),
+        Some("start_immediately" | "queue_after_active" | "defer_start")
+    )
+}
+
 /// The state database, opened to write. Only the server that owns the state
 /// directory may, which it shows by the lock it holds.
 struct Writer {
@@ -202,6 +228,9 @@ pub struct Commands {
     /// Woken after a command, which may have left work to carry out.
     work: tokio::sync::Notify,
     turns: turns::Turns,
+    /// The folders of new chats that are being prepared.
+    pub setups: Arc<Setups>,
+    launches: launch::Launches,
 }
 
 /// Reads a command as its contract declares it, with what surrounds its texts
@@ -244,6 +273,10 @@ pub fn signs_out(payload: &Value) -> bool {
             &payload["text"]
         }
         Some("delegated_task.request") => &payload["task"],
+        // A new chat whose first message this is.
+        None if is_bare(&payload["initialMessage"]["attachments"]) => {
+            &payload["initialMessage"]["text"]
+        }
         _ => return false,
     };
     js_trim(thread::text(text)).to_lowercase() == "/logout"
@@ -268,6 +301,8 @@ impl Commands {
             writer: Mutex::new(None),
             work: tokio::sync::Notify::new(),
             turns: turns::Turns::new(),
+            setups: Arc::default(),
+            launches: launch::Launches::default(),
         }
     }
 
@@ -326,22 +361,155 @@ impl Commands {
             kind: thread::text(&payload["type"]),
             thread: thread::text(&payload["threadId"]),
         };
-        self.write(|database| {
-            commit::whole(database, |connection| {
-                commit::thread_command(connection, call, now_millis(), |connection, now| {
-                    threads::decide(connection, call, &payload, now, || self.settings())
-                })
-            })
-        })
-        .map(|sequence| {
-            if call.kind == "queue.resume"
-                && let Err(reason) = self.start_queued(call.thread, true)
-            {
+        if call.kind == "thread.create" && !payload["initialMessage"].is_null() {
+            let refusal = Refusal::unported("starting a thread with a message this way");
+            return Err(call.into_failure(refusal));
+        }
+        let sends = call.kind == "message.dispatch"
+            && matches!(
+                payload["dispatchMode"]["type"].as_str(),
+                Some("start_immediately" | "queue_after_active")
+            );
+        if sends {
+            self.wait_for_folder(call)
+                .map_err(|refusal| call.into_failure(refusal))?;
+        }
+        let done = self
+            .obey(&payload)
+            .map_err(|refusal| call.into_failure(refusal))?;
+        Ok(json!({ "sequence": done.sequence }))
+    }
+
+    /// Carries out a command that was read, whoever gives it.
+    fn obey(&self, payload: &Value) -> Result<Done, Refusal> {
+        self.obey_unless(payload, None)
+    }
+
+    /// The same, or refuses it for a reason that is kept with it.
+    fn obey_unless(&self, payload: &Value, reason: Option<&str>) -> Result<Done, Refusal> {
+        let call = Call {
+            command: thread::text(&payload["commandId"]),
+            kind: thread::text(&payload["type"]),
+            thread: thread::text(&payload["threadId"]),
+        };
+        let is_new = self.may_run(call, payload)?;
+        if is_new && call.kind == "message.dispatch" && !starts_over(payload) {
+            // Whatever waited goes first.
+            if let Err(reason) = self.start_queued(call.thread, false) {
                 eprintln!("starting the next message: {reason}");
             }
-            json!({ "sequence": sequence })
+        }
+        let (sequence, is_replayed) = self.write(|database| {
+            commit::whole(database, |connection| {
+                let (events, sequence) =
+                    commit::thread_command(connection, call, now_millis(), |connection, now| {
+                        if let Some(reason) = reason {
+                            return Err(call.refused(reason));
+                        }
+                        let held = self.setups.is_held(call.thread);
+                        threads::decide(connection, call, payload, now, || self.settings(), held)
+                    })?;
+                let is_replayed = events.is_empty();
+                Ok((events, (sequence, is_replayed)))
+            })
+        })?;
+        self.follow_up(call);
+        Ok(Done {
+            sequence,
+            is_replayed,
         })
-        .map_err(|refusal| call.into_failure(refusal))
+    }
+
+    /// Whether a command is new. One that would use a provider its project
+    /// turned off is refused without a trace.
+    fn may_run(&self, call: Call, payload: &Value) -> Result<bool, Refusal> {
+        self.read(|connection| {
+            let bound = [("commandId", &call.command.into())];
+            if !run(connection, &SQL.receipt, &bound)?.is_empty() {
+                return Ok(false);
+            }
+            let about = match call.kind {
+                "message.dispatch" => &payload["modelSelection"]["instanceId"],
+                "prepared-run.release" | "prepared-run.retry" => &Value::Null,
+                _ => return Ok(true),
+            };
+            let Ok(thread) = threads::stored(connection, call.thread) else {
+                return Ok(true);
+            };
+            let run = turns::run_now(connection, thread::text(&payload["runId"]))?;
+            let instance = match (call.kind, about, run) {
+                ("message.dispatch", Value::Null, _) => {
+                    thread["modelSelection"]["instanceId"].clone()
+                }
+                ("message.dispatch", given, _) => given.clone(),
+                (_, _, Some(run)) => run["providerInstanceId"].clone(),
+                _ => return Ok(true),
+            };
+            let (project, instance) = (thread::text(&thread["projectId"]), thread::text(&instance));
+            match self.settings().allows(project, instance) {
+                true => Ok(true),
+                false => Err(Refusal::told(
+                    "ThreadManagementProviderInstanceDisabledError",
+                    launch::disabled(instance, project),
+                )),
+            }
+        })
+    }
+
+    /// Waits for the worktree of a chat that was started without a message, so
+    /// that the first one does not start in the project's own folder.
+    fn wait_for_folder(&self, call: Call) -> Result<(), Refusal> {
+        let has_none =
+            || {
+                self.read(|connection| {
+                    let Ok(thread) = threads::stored(connection, call.thread) else {
+                        return Ok(false);
+                    };
+                    Ok(thread["worktreePath"].is_null()
+                        && !turns::is_at_work(connection, call.thread)?)
+                })
+            };
+        if self.setups.is_held(call.thread) && has_none()? {
+            self.setups.released(call.thread);
+        }
+        match self.setups.failure(call.thread) {
+            Some(failure) if has_none()? => Err(Refusal::told(
+                "OrchestratorCommandRejectedError",
+                format!(
+                    "This thread's worktree could not be created, so it will not run in the project's own checkout. Launch a new thread to try again. {failure}"
+                ),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// What a command leads to once it is written.
+    fn follow_up(&self, call: Call) {
+        match call.kind {
+            "queue.resume" | "queued-run.start" | "queued-message.promote-to-steer" => {
+                if let Err(reason) = self.start_queued(call.thread, true) {
+                    eprintln!("starting the next message: {reason}");
+                }
+            }
+            "prepared-run.fail" => {
+                if let Err(reason) = self.start_queued(call.thread, false) {
+                    eprintln!("starting the next message: {reason}");
+                }
+            }
+            "run.interrupt" | "thread.stop" => {
+                if call.kind == "thread.stop" {
+                    self.setups.stop_retries(call.thread);
+                }
+                let Some(run) = self.setups.run_of(call.thread) else {
+                    return;
+                };
+                let now = self.read(|connection| turns::run_now(connection, &run));
+                if now.is_ok_and(|run| run.is_some_and(|run| run["status"] == "interrupted")) {
+                    self.setups.give_up(call.thread);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// `projects.mutate`.

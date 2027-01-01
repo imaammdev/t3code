@@ -67,6 +67,19 @@ fn folder_name(name: &str) -> String {
     }
 }
 
+/// The name of a folder for a thread without a project: the day, the first
+/// words of what was asked, and the thread.
+pub(super) fn words_folder(day: &str, text: &str, id: &str) -> String {
+    let plain = fold(text).to_lowercase();
+    let words =
+        plain.split(|letter: char| !letter.is_ascii_lowercase() && !letter.is_ascii_digit());
+    let words: Vec<&str> = words.filter(|word| !word.is_empty()).take(5).collect();
+    let words = words.join("-");
+    let words = words[..words.len().min(48)].trim_end_matches('-');
+    let parts = [day, words, id].into_iter().filter(|part| !part.is_empty());
+    parts.collect::<Vec<_>>().join("-")
+}
+
 fn icon(name: &str) -> String {
     static BETWEEN: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"[^\p{L}\p{N}]+").expect("a pattern"));

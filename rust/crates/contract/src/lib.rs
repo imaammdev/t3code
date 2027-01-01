@@ -78,6 +78,8 @@ pub const GIT_CASES_JSON: &str = include_str!("../schema/git-cases.json");
 /// What running a turn takes: the SQL that keeps each event, the places of a
 /// thread's items, the outbox lanes and what an ACP session can do.
 pub const TURNS_JSON: &str = include_str!("../schema/turns.json");
+/// What preparing the folder of a new chat needs: names, stages and limits.
+pub const LAUNCH_JSON: &str = include_str!("../schema/launch.json");
 /// Texts as a search reads them, with what the original answers.
 pub const TURN_CASES_JSON: &str = include_str!("../schema/turn-cases.json");
 pub const WORKSPACE_JSON: &str = include_str!("../schema/workspace.json");

@@ -54,6 +54,10 @@ impl Commands {
             };
             for run in rows(AT_WORK)? {
                 let run = parsed(&run)?;
+                if run["status"] == "preparing" {
+                    plan.facts.extend(prepare::abandoned(connection, &run, at)?);
+                    continue;
+                }
                 let ended = finish::plan(connection, &run, &finish::End::of("interrupted"), at)?;
                 plan.facts.extend(ended.facts);
                 plan.effects.extend(ended.effects);
